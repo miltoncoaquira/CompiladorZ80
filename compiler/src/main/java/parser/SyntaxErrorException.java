@@ -1,3 +1,4 @@
+package parser;
 /**
  * Excepción lanzada cuando hay un error sintáctico en el análisis
  */

@@ -1,0 +1,682 @@
+package parser;
+
+import java_cup.runtime.*;
+import semantic.AnalizadorSemantico;
+import semantic.TipoDato;
+import java.util.ArrayList;
+import java.util.List;
+
+parser code {:
+    private SyntaxErrorException lastError = null;
+    
+    public void syntax_error(Symbol s) {
+        lastError = new SyntaxErrorException(s.left, s.right, s.value != null ? s.value.toString() : "EOF");
+    }
+
+    public void unrecovered_syntax_error(Symbol s) throws Exception {
+        throw new SyntaxErrorException(s.left, s.right, s.value != null ? s.value.toString() : "EOF");
+    }
+
+    private AnalizadorSemantico semantico =
+            new AnalizadorSemantico();
+
+    public AnalizadorSemantico getSemantico(){
+
+        return semantico;
+
+    }
+:};
+
+
+terminal RETURN, IF, ELSE, WHILE, CONST;
+
+terminal TIPO_U8;
+terminal TIPO_I8;
+terminal TIPO_U16;
+terminal TIPO_I16;
+terminal TIPO_BOOL;
+terminal TIPO_VOID;
+terminal TIPO_CHAR;
+
+terminal BOOL_TRUE;
+terminal BOOL_FALSE;
+
+terminal IGUALDAD;
+terminal DIFERENTE;
+terminal MENOR_IGUAL;
+terminal MAYOR_IGUAL;
+terminal MENOR;
+terminal MAYOR;
+
+terminal AND_LOGICO;
+terminal OR_LOGICO;
+terminal NOT_LOGICO;
+
+terminal ASIG_SUMA;
+terminal ASIG_RESTA;
+terminal ASIG_MULT;
+terminal ASIG_DIV;
+terminal ASIGNACION;
+
+terminal SUMA;
+terminal RESTA;
+terminal MULTIPLICACION;
+terminal DIVISION;
+terminal MODULO;
+
+terminal PARENTESIS_ABRE;
+terminal PARENTESIS_CIERRA;
+
+terminal LLAVE_ABRE;
+terminal LLAVE_CIERRA;
+
+terminal PUNTO_COMA;
+terminal COMA;
+terminal DOS_PUNTOS;
+
+terminal NUM_ENTERO;
+terminal NUM_HEX;
+terminal NUM_BINARIO;
+terminal CARACTER;
+
+terminal String IDENTIFICADOR;
+
+terminal ERROR_LEXICO;
+terminal ERROR_ENTERO_CERO_IZQ;
+terminal ERROR_CARACTER_SIN_CERRAR;
+terminal IF_SIN_ELSE;
+
+non terminal TipoDato tipo;
+
+non terminal programa;
+non terminal lista_funciones;
+non terminal funcion;
+
+non terminal parametros;
+non terminal lista_parametros;
+non terminal parametro;
+
+non terminal bloque;
+non terminal lista_sentencias;
+non terminal sentencia;
+
+non terminal declaracion;
+non terminal asignacion;
+non terminal TipoDato llamada_funcion;
+
+non terminal List<TipoDato> argumentos;
+non terminal List<TipoDato> lista_argumentos;
+
+non terminal if_stmt;
+non terminal while_stmt;
+non terminal return_stmt;
+
+non terminal TipoDato expresion;
+non terminal TipoDato exp_or;
+non terminal TipoDato exp_and;
+non terminal TipoDato exp_igualdad;
+non terminal TipoDato exp_relacional;
+non terminal TipoDato exp_aditiva;
+non terminal TipoDato exp_multiplicativa;
+non terminal TipoDato exp_unaria;
+non terminal TipoDato exp_primaria;
+non terminal TipoDato literal;
+
+
+precedence left OR_LOGICO;
+precedence left AND_LOGICO;
+
+precedence left IGUALDAD, DIFERENTE;
+
+precedence left MENOR,
+                MAYOR,
+                MENOR_IGUAL,
+                MAYOR_IGUAL;
+
+precedence left SUMA, RESTA;
+
+precedence left MULTIPLICACION,
+                DIVISION,
+                MODULO;
+
+precedence right NOT_LOGICO;
+
+precedence nonassoc IF_SIN_ELSE;
+precedence nonassoc ELSE;
+
+
+
+start with programa;
+
+
+programa
+    ::= lista_funciones
+    ;
+
+lista_funciones
+    ::= lista_funciones funcion
+    | funcion
+    ;
+
+
+funcion
+    ::= tipo:t IDENTIFICADOR:id
+    {:
+        semantico.declararFuncion(
+            id,
+            t,
+            idleft + 1,
+            idright + 1
+        );
+        semantico.entrarFuncion(
+            id,
+            t,
+            idleft + 1,
+            idright + 1
+        );
+    :}
+
+    PARENTESIS_ABRE
+    parametros
+    PARENTESIS_CIERRA
+    bloque
+
+    {:
+        semantico.salirFuncion();
+    :}
+;
+
+tipo
+    ::= TIPO_U8
+        {: RESULT = TipoDato.U8; :}
+    | TIPO_I8
+        {: RESULT = TipoDato.I8; :}
+    | TIPO_U16
+        {: RESULT = TipoDato.U16; :}
+    | TIPO_I16
+        {: RESULT = TipoDato.I16; :}
+    | TIPO_BOOL
+        {: RESULT = TipoDato.BOOL; :}
+    | TIPO_VOID
+        {: RESULT = TipoDato.VOID; :}
+    | TIPO_CHAR
+        {: RESULT = TipoDato.CHAR; :}
+    ;
+
+
+parametros
+    ::= lista_parametros
+    |
+    ;
+
+lista_parametros
+    ::= parametro
+    | lista_parametros COMA parametro
+    ;
+
+parametro
+    ::= tipo:t IDENTIFICADOR:id
+    {:
+        semantico.declararParametro(
+            id,
+            t,
+            idleft + 1,
+            idright + 1
+        );
+    :}
+;
+
+
+bloque
+    ::= LLAVE_ABRE lista_sentencias LLAVE_CIERRA
+    ;
+
+lista_sentencias
+    ::= lista_sentencias sentencia
+    |
+    ;
+
+sentencia
+    ::= declaracion
+    | asignacion PUNTO_COMA
+    | llamada_funcion PUNTO_COMA
+    | if_stmt
+    | while_stmt
+    | return_stmt
+    | bloque
+    ;
+
+declaracion
+    ::= tipo:t IDENTIFICADOR:id PUNTO_COMA
+    {:
+        semantico.verificarCodigoInalcanzable(
+            idleft + 1,
+            idright + 1
+        );
+        semantico.declararVariable(
+            id,
+            t,
+            false,
+            idleft,
+            idright
+        );
+    :}
+
+    | tipo:t IDENTIFICADOR:id
+        ASIGNACION expresion
+        PUNTO_COMA
+        {:
+            semantico.verificarCodigoInalcanzable(
+                idleft + 1,
+                idright + 1
+            );
+            semantico.declararVariable(
+                id,
+                t,
+                false,
+                idleft,
+                idright
+            );
+        :}
+
+        | CONST tipo:t IDENTIFICADOR:id
+        ASIGNACION expresion
+        PUNTO_COMA
+        {:
+            semantico.verificarCodigoInalcanzable(
+                idleft + 1,
+                idright + 1
+            );
+            semantico.declararVariable(
+                id,
+                t,
+                false,
+                idleft,
+                idright
+            );
+        :}
+    ;
+
+asignacion
+    ::= IDENTIFICADOR:id ASIGNACION expresion:e
+    {:
+        semantico.verificarCodigoInalcanzable(
+            idleft + 1,
+            idright + 1
+        );
+        semantico.verificarAsignacion(
+            id,
+            e,
+            idleft,
+            idright
+        );
+    :}
+    | IDENTIFICADOR:id ASIG_SUMA expresion:e
+    {:
+        semantico.verificarCodigoInalcanzable(
+            idleft + 1,
+            idright + 1
+        );
+        semantico.verificarAsignacion(
+            id,
+            e,
+            idleft,
+            idright
+        );
+    :}
+    | IDENTIFICADOR:id ASIG_RESTA expresion:e
+    {:
+        semantico.verificarCodigoInalcanzable(
+            idleft + 1,
+            idright + 1
+        );
+        semantico.verificarAsignacion(
+            id,
+            e,
+            idleft,
+            idright
+        );
+    :}
+    | IDENTIFICADOR:id ASIG_MULT expresion:e
+    {:
+        semantico.verificarCodigoInalcanzable(
+            idleft + 1,
+            idright + 1
+        );
+        semantico.verificarAsignacion(
+            id,
+            e,
+            idleft,
+            idright
+        );
+    :}
+    | IDENTIFICADOR:id ASIG_DIV expresion:e
+    {:
+        semantico.verificarCodigoInalcanzable(
+            idleft + 1,
+            idright + 1
+        );
+        semantico.verificarAsignacion(
+            id,
+            e,
+            idleft,
+            idright
+        );
+    :}
+    ;
+
+
+if_stmt
+    ::= IF
+        PARENTESIS_ABRE
+        expresion
+        PARENTESIS_CIERRA
+        sentencia
+        %prec IF_SIN_ELSE
+
+    | IF
+        PARENTESIS_ABRE
+        expresion
+        PARENTESIS_CIERRA
+        sentencia
+        ELSE
+        sentencia
+    ;
+
+
+
+while_stmt
+    ::= WHILE
+        PARENTESIS_ABRE
+        expresion
+        PARENTESIS_CIERRA
+        sentencia
+    ;
+
+
+
+return_stmt
+    ::= RETURN:r PUNTO_COMA
+    {:
+        semantico.verificarReturn(
+            null,
+            rleft + 1,
+            rright + 1
+        );
+    :}
+
+    | RETURN:r expresion:e PUNTO_COMA
+    {:
+        semantico.verificarReturn(
+            e,
+            rleft + 1,
+            rright + 1
+        );
+    :}
+;
+
+
+llamada_funcion
+::=
+IDENTIFICADOR:id
+PARENTESIS_ABRE
+argumentos:args
+PARENTESIS_CIERRA
+{:
+    semantico.verificarCodigoInalcanzable(
+        idleft + 1,
+        idright + 1
+    );
+    RESULT = semantico.verificarLlamadaFuncion(
+            id,
+            args,
+            idleft + 1,
+            idright + 1
+    );
+:}
+;
+
+argumentos
+    ::= lista_argumentos:l
+    {:
+        RESULT = l;
+    :}
+    |
+    {:
+        RESULT = new ArrayList<TipoDato>();
+    :}
+    ;
+
+lista_argumentos
+    ::= expresion:e
+    {:
+        List<TipoDato> lista = new ArrayList<>();
+        lista.add(e);
+        RESULT = lista;
+    :}
+    | lista_argumentos:l COMA expresion:e
+    {:
+        l.add(e);
+        RESULT = l;
+    :}
+    ;
+
+
+expresion
+    ::= exp_or:e
+    {:
+        RESULT = e;
+    :}
+    ;
+
+exp_or
+    ::= exp_or:a OR_LOGICO exp_and:b
+    {:
+        RESULT = semantico.verificarOperacionLogica(
+                a,
+                b,
+                aleft,
+                aright
+        );
+    :}
+    | exp_and:e
+    {:
+        RESULT = e;
+    :}
+    ;
+
+exp_and
+    ::= exp_and:a AND_LOGICO exp_igualdad:b
+    {:
+        RESULT = semantico.verificarOperacionLogica(
+                a,
+                b,
+                aleft,
+                aright
+        );
+    :}
+    | exp_igualdad:e
+    {:
+        RESULT = e;
+    :}
+    ;
+
+exp_igualdad
+    ::= exp_igualdad:a IGUALDAD exp_relacional:b
+    {:
+        RESULT = semantico.verificarOperacionIgualdad(
+                a,
+                b,
+                aleft,
+                aright
+        );
+    :}
+    | exp_igualdad:a DIFERENTE exp_relacional:b
+    {:
+        RESULT = semantico.verificarOperacionIgualdad(
+                a,
+                b,
+                aleft,
+                aright
+        );
+    :}
+    | exp_relacional:r
+    {:
+        RESULT = r;
+    :}
+    ;
+
+exp_relacional
+    ::= exp_relacional:a MENOR exp_aditiva:b
+    {:
+        RESULT = semantico.verificarOperacionRelacional(
+                a,
+                b,
+                aleft,
+                aright
+        );
+    :}
+    | exp_relacional:a MAYOR exp_aditiva:b
+    {:
+        RESULT = semantico.verificarOperacionRelacional(
+                a,
+                b,
+                aleft,
+                aright
+        );
+    :}
+    | exp_relacional:a MENOR_IGUAL exp_aditiva:b
+    {:
+        RESULT = semantico.verificarOperacionRelacional(
+                a,
+                b,
+                aleft,
+                aright
+        );
+    :}
+    | exp_relacional:a MAYOR_IGUAL exp_aditiva:b
+    {:
+        RESULT = semantico.verificarOperacionRelacional(
+                a,
+                b,
+                aleft,
+                aright
+        );
+    :}
+    | exp_aditiva:a
+    {:
+        RESULT = a;
+    :}
+    ;
+
+exp_aditiva
+    ::= exp_aditiva:a SUMA exp_multiplicativa:b
+    {:
+        RESULT = semantico.verificarOperacionAritmetica(
+                a,
+                b,
+                aleft,
+                aright
+        );
+    :}
+    | exp_aditiva:a RESTA exp_multiplicativa:b
+    {:
+        RESULT = semantico.verificarOperacionAritmetica(
+                a,
+                b,
+                aleft,
+                aright
+        );
+    :}
+    | exp_multiplicativa:m
+    {:
+        RESULT = m;
+    :}
+    ;
+
+exp_multiplicativa
+    ::= exp_multiplicativa:a MULTIPLICACION exp_unaria:b
+    {:
+        RESULT = semantico.verificarOperacionAritmetica(
+                a,
+                b,
+                aleft,
+                aright
+        );
+    :}
+    | exp_multiplicativa:a DIVISION exp_unaria:b
+    {:
+        RESULT = semantico.verificarOperacionAritmetica(
+                a,
+                b,
+                aleft,
+                aright
+        );
+    :}
+    | exp_multiplicativa:a MODULO exp_unaria:b
+    {:
+        RESULT = semantico.verificarOperacionAritmetica(
+                a,
+                b,
+                aleft,
+                aright
+        );
+    :}
+    | exp_unaria:u
+    {:
+        RESULT = u;
+    :}
+    ;
+
+exp_unaria
+    ::= NOT_LOGICO exp_unaria:e
+    {:
+        RESULT = semantico.verificarNegacion(
+                e,
+                eleft,
+                eright
+        );
+    :}
+    | RESTA exp_unaria:e
+    {:
+        RESULT = e;
+    :}
+    | exp_primaria:p
+    {:
+        RESULT = p;
+    :}
+    ;
+
+exp_primaria
+    ::= literal:l
+        {: RESULT = l; :}
+    | IDENTIFICADOR:id
+        {:
+            RESULT = semantico.obtenerTipoVariable(
+                    id,
+                    idleft,
+                    idright
+            );
+        :}
+    | llamada_funcion:t
+        {:
+            RESULT = t;
+        :}
+    | PARENTESIS_ABRE expresion:e PARENTESIS_CIERRA
+        {: RESULT = e; :}
+    ;
+
+literal
+    ::= NUM_ENTERO
+        {: RESULT = TipoDato.U8; :}
+    | NUM_HEX
+        {: RESULT = TipoDato.U8; :}
+    | NUM_BINARIO
+        {: RESULT = TipoDato.U8; :}
+    | CARACTER
+        {: RESULT = TipoDato.CHAR; :}
+    | BOOL_TRUE
+        {: RESULT = TipoDato.BOOL; :}
+    | BOOL_FALSE
+        {: RESULT = TipoDato.BOOL; :}
+    ;

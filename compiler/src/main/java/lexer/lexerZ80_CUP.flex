@@ -1,4 +1,8 @@
+package lexer;
+
 import java_cup.runtime.Symbol;
+import parser.sym;
+
 %%
 
 %class LexerZ80

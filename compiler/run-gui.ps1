@@ -9,7 +9,7 @@ Write-Host "=== Z80 Compiler GUI Build ===" -ForegroundColor Green
 
 # 1. Generar Parser con CUP
 Write-Host "`n[1/5] Generando parser con CUP..." -ForegroundColor Yellow
-Push-Location (Join-Path $srcDir "parser")
+Push-Location (Join-Path $srcDir "main\java\parser")
 java -jar (Join-Path $libDir "java-cup-11b.jar") -parser ParserZ80 -symbols sym parserZ80.cup
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Error en CUP" -ForegroundColor Red
@@ -19,7 +19,7 @@ Pop-Location
 
 # 2. Generar Lexer con JFlex
 Write-Host "[2/5] Generando lexer con JFlex..." -ForegroundColor Yellow
-Push-Location (Join-Path $srcDir "lexer")
+Push-Location (Join-Path $srcDir "main\java\lexer")
 java -jar (Join-Path $libDir "jflex-full-1.9.1.jar") lexerZ80_CUP.flex
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Error en JFlex" -ForegroundColor Red
@@ -39,10 +39,18 @@ New-Item -ItemType Directory -Path $outputDir | Out-Null
 Write-Host "[4/5] Compilando archivos Java..." -ForegroundColor Yellow
 $classPath = Join-Path $libDir "java-cup-11b-runtime.jar"
 $files = @(
-    (Join-Path $projectRoot "sym.java"),
-    (Join-Path $projectRoot "SyntaxErrorException.java"),
-    (Join-Path $srcDir "parser\ParserZ80.java"),
-    (Join-Path $srcDir "lexer\LexerZ80.java"),
+
+    (Join-Path $srcDir "main\java\semantic\TipoDato.java"),
+    (Join-Path $srcDir "main\java\semantic\CategoriaSimbolo.java"),
+    (Join-Path $srcDir "main\java\semantic\ErrorSemantico.java"),
+    (Join-Path $srcDir "main\java\semantic\Simbolo.java"),
+    (Join-Path $srcDir "main\java\semantic\Scope.java"),
+    (Join-Path $srcDir "main\java\semantic\TablaSimbolos.java"),
+    (Join-Path $srcDir "main\java\semantic\AnalizadorSemantico.java"),
+    (Join-Path $srcDir "main\java\parser\sym.java"),
+    (Join-Path $srcDir "main\java\parser\SyntaxErrorException.java"),
+    (Join-Path $srcDir "main\java\parser\ParserZ80.java"),
+    (Join-Path $srcDir "main\java\lexer\LexerZ80.java"),
     (Join-Path $srcDir "main\java\prueba\CompilerGUI.java"),
     (Join-Path $srcDir "main\java\prueba\Main.java")
 )
@@ -58,5 +66,5 @@ Write-Host "`n=== Compilación completada ===" -ForegroundColor Green
 # 5. Ejecutar la GUI
 Write-Host "`n[5/5] Ejecutando GUI..." -ForegroundColor Yellow
 Write-Host "Abriendo Compilador Z80 GUI..." -ForegroundColor Green
-java -cp ($outputDir + ";" + $classPath) CompilerGUI
+java -cp ($outputDir + ";" + $classPath) prueba.CompilerGUI
 
