@@ -1,4 +1,5 @@
 package prueba;
+import ast.ProgramNode;
 import lexer.LexerZ80;
 import parser.ParserZ80;
 import parser.sym;
@@ -23,7 +24,7 @@ public class CompilerGUI extends JFrame {
     private Color currentBgColor = new Color(240, 240, 240);
 
     public CompilerGUI() {
-        setTitle("SnakeLang - Análisis Léxico, Sintáctico y Semántico");
+        setTitle("Z80 - Análisis Léxico, Sintáctico y Semántico");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(1500, 900);
         setMinimumSize(new Dimension(1400,850));
@@ -445,7 +446,7 @@ public class CompilerGUI extends JFrame {
             LexerZ80 lexer = new LexerZ80(reader);
             ParserZ80 parser = new ParserZ80(lexer);
 
-            Object result = parser.parse();
+            ProgramNode result = parser.parseProgram();
 
             statusLabel.setText("🧠 Análisis Sintáctico completado");
 

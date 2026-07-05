@@ -33,6 +33,19 @@ public class AnalizadorSemantico {
         return errores;
     }
 
+    public void agregarError(
+            String mensaje,
+            int linea,
+            int columna) {
+        errores.add(
+                new ErrorSemantico(
+                        mensaje,
+                        linea,
+                        columna
+                )
+        );
+    }
+
     public void limpiarReporte() {
     reporte.setLength(0);
     }
@@ -151,6 +164,21 @@ public class AnalizadorSemantico {
             TipoDato tipo,
             int linea,
             int columna){
+        declararParametro(
+                nombre,
+                tipo,
+                linea,
+                columna,
+                true
+        );
+    }
+
+    public void declararParametro(
+            String nombre,
+            TipoDato tipo,
+            int linea,
+            int columna,
+            boolean registrarEnFirma){
 
         declararVariable(
                 nombre,
@@ -167,13 +195,15 @@ public class AnalizadorSemantico {
                 columna
         );
 
-        Simbolo funcion = tabla.buscarVisible(
-                scope.getFuncionActual(),
-                "global"
-        );
+        if (registrarEnFirma) {
+            Simbolo funcion = tabla.buscarVisible(
+                    scope.getFuncionActual(),
+                    "global"
+            );
 
-        if(funcion != null){
-            funcion.agregarParametro(tipo);
+            if(funcion != null){
+                funcion.agregarParametro(tipo);
+            }
         }
     }
 
@@ -240,6 +270,21 @@ public class AnalizadorSemantico {
             TipoDato retorno,
             int linea,
             int columna){
+        return declararFuncion(
+                nombre,
+                retorno,
+                List.of(),
+                linea,
+                columna
+        );
+    }
+
+    public boolean declararFuncion(
+            String nombre,
+            TipoDato retorno,
+            List<TipoDato> parametros,
+            int linea,
+            int columna){
 
         Simbolo simbolo = new Simbolo(
                 nombre,
@@ -255,20 +300,18 @@ public class AnalizadorSemantico {
         boolean insertado = tabla.insertar(simbolo);
 
         if(insertado){
-            nombreFuncionActual = nombre;
-            retornoFuncionActual = retorno;
-            retornoEncontrado = false;
+            for (TipoDato parametro : parametros) {
+                simbolo.agregarParametro(parametro);
+            }
         }
 
         if(!insertado){
-            errores.add(
-                    new ErrorSemantico(
-                            "La función \""
-                                    + nombre +
-                                    "\" ya fue declarada.",
-                            linea,
-                            columna
-                    )
+            agregarError(
+                    "La función \"" +
+                            nombre +
+                            "\" ya fue declarada.",
+                    linea,
+                    columna
             );
         }
 
@@ -686,6 +729,26 @@ public class AnalizadorSemantico {
         return simbolo.getTipo();
     }
 
+    public void verificarCondicionBooleana(
+            TipoDato tipoCondicion,
+            String contexto,
+            int linea,
+            int columna) {
+        if (tipoCondicion == null) {
+            return;
+        }
+
+        if (tipoCondicion != TipoDato.BOOL) {
+            agregarError(
+                    "La condición de " +
+                            contexto +
+                            " debe ser de tipo BOOL.",
+                    linea,
+                    columna
+            );
+        }
+    }
+
     /*
     * =====================================
     * RETURN
@@ -706,35 +769,45 @@ public class AnalizadorSemantico {
         // return;
 
         if(tipoRetornado == null){
-            errores.add(
-                    new ErrorSemantico(
-                            "La función \""
-                                    + nombreFuncionActual +
-                                    "\" debe retornar un valor de tipo "
-                                    + retornoFuncionActual + ".",
-                            linea,
-                            columna
-                    )
-            );
+            if (retornoFuncionActual != TipoDato.VOID) {
+                agregarError(
+                        "La función \"" +
+                                nombreFuncionActual +
+                                "\" debe retornar un valor de tipo " +
+                                retornoFuncionActual + ".",
+                        linea,
+                        columna
+                );
+            }
 
             return;
         }
 
         // return expresion;
 
+        if (retornoFuncionActual == TipoDato.VOID) {
+            agregarError(
+                    "La función \"" +
+                            nombreFuncionActual +
+                            "\" no debe retornar un valor.",
+                    linea,
+                    columna
+            );
+            codigoInalcanzable = true;
+            return;
+        }
+
         if(retornoFuncionActual != tipoRetornado){
-            errores.add(
-                    new ErrorSemantico(
-                            "La función \""
-                                    + nombreFuncionActual +
-                                    "\" retorna "
-                                    + tipoRetornado +
-                                    ", pero esperaba "
-                                    + retornoFuncionActual +
-                                    ".",
-                            linea,
-                            columna
-                    )
+            agregarError(
+                    "La función \"" +
+                            nombreFuncionActual +
+                            "\" retorna " +
+                            tipoRetornado +
+                            ", pero esperaba " +
+                            retornoFuncionActual +
+                            ".",
+                    linea,
+                    columna
             );
         }
 

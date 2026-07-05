@@ -38,22 +38,11 @@ New-Item -ItemType Directory -Path $outputDir | Out-Null
 # 4. Compilar archivos Java
 Write-Host "[4/5] Compilando archivos Java..." -ForegroundColor Yellow
 $classPath = Join-Path $libDir "java-cup-11b-runtime.jar"
-$files = @(
-
-    (Join-Path $srcDir "main\java\semantic\TipoDato.java"),
-    (Join-Path $srcDir "main\java\semantic\CategoriaSimbolo.java"),
-    (Join-Path $srcDir "main\java\semantic\ErrorSemantico.java"),
-    (Join-Path $srcDir "main\java\semantic\Simbolo.java"),
-    (Join-Path $srcDir "main\java\semantic\Scope.java"),
-    (Join-Path $srcDir "main\java\semantic\TablaSimbolos.java"),
-    (Join-Path $srcDir "main\java\semantic\AnalizadorSemantico.java"),
-    (Join-Path $srcDir "main\java\parser\sym.java"),
-    (Join-Path $srcDir "main\java\parser\SyntaxErrorException.java"),
-    (Join-Path $srcDir "main\java\parser\ParserZ80.java"),
-    (Join-Path $srcDir "main\java\lexer\LexerZ80.java"),
-    (Join-Path $srcDir "main\java\prueba\CompilerGUI.java"),
-    (Join-Path $srcDir "main\java\prueba\Main.java")
-)
+$files = Get-ChildItem `
+    -Path (Join-Path $srcDir "main\java") `
+    -Recurse `
+    -Filter "*.java" |
+    ForEach-Object { $_.FullName }
 
 javac -cp $classPath -d $outputDir $files
 if ($LASTEXITCODE -ne 0) {

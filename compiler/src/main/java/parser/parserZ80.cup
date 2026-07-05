@@ -1,32 +1,77 @@
 package parser;
 
+import ast.AssignmentNode;
+import ast.AssignmentOperator;
+import ast.BinaryExpressionNode;
+import ast.BinaryOperator;
+import ast.BlockNode;
+import ast.CallExpressionNode;
+import ast.ExpressionNode;
+import ast.ExpressionStatementNode;
+import ast.FunctionNode;
+import ast.IfNode;
+import ast.LiteralExpressionNode;
+import ast.ParameterNode;
+import ast.ProgramNode;
+import ast.ReturnNode;
+import ast.StatementNode;
+import ast.UnaryExpressionNode;
+import ast.UnaryOperator;
+import ast.VariableDeclarationNode;
+import ast.VariableReferenceNode;
+import ast.WhileNode;
 import java_cup.runtime.*;
 import semantic.AnalizadorSemantico;
+import semantic.SemanticAstVisitor;
 import semantic.TipoDato;
 import java.util.ArrayList;
 import java.util.List;
 
 parser code {:
     private SyntaxErrorException lastError = null;
-    
+    private final AnalizadorSemantico semantico =
+            new AnalizadorSemantico();
+    private ProgramNode program = null;
+
     public void syntax_error(Symbol s) {
-        lastError = new SyntaxErrorException(s.left, s.right, s.value != null ? s.value.toString() : "EOF");
+        lastError = new SyntaxErrorException(
+                s.left,
+                s.right,
+                s.value != null ? s.value.toString() : "EOF"
+        );
     }
 
     public void unrecovered_syntax_error(Symbol s) throws Exception {
-        throw new SyntaxErrorException(s.left, s.right, s.value != null ? s.value.toString() : "EOF");
+        throw new SyntaxErrorException(
+                s.left,
+                s.right,
+                s.value != null ? s.value.toString() : "EOF"
+        );
     }
 
-    private AnalizadorSemantico semantico =
-            new AnalizadorSemantico();
-
-    public AnalizadorSemantico getSemantico(){
-
+    public AnalizadorSemantico getSemantico() {
         return semantico;
+    }
 
+    public ProgramNode getProgram() {
+        return program;
+    }
+
+    public ProgramNode parseProgram() throws Exception {
+        Symbol result = parse();
+        if (result == null) {
+            return null;
+        }
+
+        return (ProgramNode) result.value;
+    }
+
+    private ProgramNode analizarPrograma(ProgramNode root) {
+        program = root;
+        new SemanticAstVisitor(semantico).analyze(root);
+        return root;
     }
 :};
-
 
 terminal RETURN, IF, ELSE, WHILE, CONST;
 
@@ -38,8 +83,8 @@ terminal TIPO_BOOL;
 terminal TIPO_VOID;
 terminal TIPO_CHAR;
 
-terminal BOOL_TRUE;
-terminal BOOL_FALSE;
+terminal String BOOL_TRUE;
+terminal String BOOL_FALSE;
 
 terminal IGUALDAD;
 terminal DIFERENTE;
@@ -74,10 +119,10 @@ terminal PUNTO_COMA;
 terminal COMA;
 terminal DOS_PUNTOS;
 
-terminal NUM_ENTERO;
-terminal NUM_HEX;
-terminal NUM_BINARIO;
-terminal CARACTER;
+terminal String NUM_ENTERO;
+terminal String NUM_HEX;
+terminal String NUM_BINARIO;
+terminal String CARACTER;
 
 terminal String IDENTIFICADOR;
 
@@ -88,40 +133,39 @@ terminal IF_SIN_ELSE;
 
 non terminal TipoDato tipo;
 
-non terminal programa;
-non terminal lista_funciones;
-non terminal funcion;
+non terminal ProgramNode programa;
+non terminal List<FunctionNode> lista_funciones;
+non terminal FunctionNode funcion;
 
-non terminal parametros;
-non terminal lista_parametros;
-non terminal parametro;
+non terminal List<ParameterNode> parametros;
+non terminal List<ParameterNode> lista_parametros;
+non terminal ParameterNode parametro;
 
-non terminal bloque;
-non terminal lista_sentencias;
-non terminal sentencia;
+non terminal BlockNode bloque;
+non terminal List<StatementNode> lista_sentencias;
+non terminal StatementNode sentencia;
 
-non terminal declaracion;
-non terminal asignacion;
-non terminal TipoDato llamada_funcion;
+non terminal StatementNode declaracion;
+non terminal AssignmentNode asignacion;
+non terminal CallExpressionNode llamada_funcion;
 
-non terminal List<TipoDato> argumentos;
-non terminal List<TipoDato> lista_argumentos;
+non terminal List<ExpressionNode> argumentos;
+non terminal List<ExpressionNode> lista_argumentos;
 
-non terminal if_stmt;
-non terminal while_stmt;
-non terminal return_stmt;
+non terminal StatementNode if_stmt;
+non terminal StatementNode while_stmt;
+non terminal StatementNode return_stmt;
 
-non terminal TipoDato expresion;
-non terminal TipoDato exp_or;
-non terminal TipoDato exp_and;
-non terminal TipoDato exp_igualdad;
-non terminal TipoDato exp_relacional;
-non terminal TipoDato exp_aditiva;
-non terminal TipoDato exp_multiplicativa;
-non terminal TipoDato exp_unaria;
-non terminal TipoDato exp_primaria;
-non terminal TipoDato literal;
-
+non terminal ExpressionNode expresion;
+non terminal ExpressionNode exp_or;
+non terminal ExpressionNode exp_and;
+non terminal ExpressionNode exp_igualdad;
+non terminal ExpressionNode exp_relacional;
+non terminal ExpressionNode exp_aditiva;
+non terminal ExpressionNode exp_multiplicativa;
+non terminal ExpressionNode exp_unaria;
+non terminal ExpressionNode exp_primaria;
+non terminal LiteralExpressionNode literal;
 
 precedence left OR_LOGICO;
 precedence left AND_LOGICO;
@@ -144,47 +188,47 @@ precedence right NOT_LOGICO;
 precedence nonassoc IF_SIN_ELSE;
 precedence nonassoc ELSE;
 
-
-
 start with programa;
 
-
 programa
-    ::= lista_funciones
+    ::= lista_funciones:f
+    {:
+        ProgramNode root = new ProgramNode(f);
+        RESULT = analizarPrograma(root);
+    :}
     ;
 
 lista_funciones
-    ::= lista_funciones funcion
-    | funcion
+    ::= lista_funciones:l funcion:f
+    {:
+        l.add(f);
+        RESULT = l;
+    :}
+    | funcion:f
+    {:
+        List<FunctionNode> funciones = new ArrayList<>();
+        funciones.add(f);
+        RESULT = funciones;
+    :}
     ;
-
 
 funcion
     ::= tipo:t IDENTIFICADOR:id
+        PARENTESIS_ABRE
+        parametros:params
+        PARENTESIS_CIERRA
+        bloque:b
     {:
-        semantico.declararFuncion(
-            id,
-            t,
-            idleft + 1,
-            idright + 1
-        );
-        semantico.entrarFuncion(
-            id,
-            t,
-            idleft + 1,
-            idright + 1
+        RESULT = new FunctionNode(
+                id,
+                t,
+                params,
+                b,
+                idleft + 1,
+                idright + 1
         );
     :}
-
-    PARENTESIS_ABRE
-    parametros
-    PARENTESIS_CIERRA
-    bloque
-
-    {:
-        semantico.salirFuncion();
-    :}
-;
+    ;
 
 tipo
     ::= TIPO_U8
@@ -203,238 +247,265 @@ tipo
         {: RESULT = TipoDato.CHAR; :}
     ;
 
-
 parametros
-    ::= lista_parametros
+    ::= lista_parametros:l
+    {:
+        RESULT = l;
+    :}
     |
+    {:
+        RESULT = new ArrayList<ParameterNode>();
+    :}
     ;
 
 lista_parametros
-    ::= parametro
-    | lista_parametros COMA parametro
+    ::= parametro:p
+    {:
+        List<ParameterNode> parametrosLista = new ArrayList<>();
+        parametrosLista.add(p);
+        RESULT = parametrosLista;
+    :}
+    | lista_parametros:l COMA parametro:p
+    {:
+        l.add(p);
+        RESULT = l;
+    :}
     ;
 
 parametro
     ::= tipo:t IDENTIFICADOR:id
     {:
-        semantico.declararParametro(
-            id,
-            t,
-            idleft + 1,
-            idright + 1
+        RESULT = new ParameterNode(
+                id,
+                t,
+                idleft + 1,
+                idright + 1
         );
     :}
-;
-
+    ;
 
 bloque
-    ::= LLAVE_ABRE lista_sentencias LLAVE_CIERRA
+    ::= LLAVE_ABRE:open lista_sentencias:sentencias LLAVE_CIERRA
+    {:
+        RESULT = new BlockNode(
+                sentencias,
+                openleft + 1,
+                openright + 1
+        );
+    :}
     ;
 
 lista_sentencias
-    ::= lista_sentencias sentencia
+    ::= lista_sentencias:l sentencia:s
+    {:
+        l.add(s);
+        RESULT = l;
+    :}
     |
+    {:
+        RESULT = new ArrayList<StatementNode>();
+    :}
     ;
 
 sentencia
-    ::= declaracion
-    | asignacion PUNTO_COMA
-    | llamada_funcion PUNTO_COMA
-    | if_stmt
-    | while_stmt
-    | return_stmt
-    | bloque
+    ::= declaracion:d
+        {: RESULT = d; :}
+    | asignacion:a PUNTO_COMA
+        {: RESULT = a; :}
+    | llamada_funcion:c PUNTO_COMA
+        {:
+            RESULT = new ExpressionStatementNode(
+                    c,
+                    c.getLine(),
+                    c.getColumn()
+            );
+        :}
+    | if_stmt:i
+        {: RESULT = i; :}
+    | while_stmt:w
+        {: RESULT = w; :}
+    | return_stmt:r
+        {: RESULT = r; :}
+    | bloque:b
+        {: RESULT = b; :}
     ;
 
 declaracion
     ::= tipo:t IDENTIFICADOR:id PUNTO_COMA
     {:
-        semantico.verificarCodigoInalcanzable(
-            idleft + 1,
-            idright + 1
-        );
-        semantico.declararVariable(
-            id,
-            t,
-            false,
-            idleft,
-            idright
+        RESULT = new VariableDeclarationNode(
+                t,
+                id,
+                false,
+                null,
+                idleft + 1,
+                idright + 1
         );
     :}
-
     | tipo:t IDENTIFICADOR:id
-        ASIGNACION expresion
+        ASIGNACION expresion:e
         PUNTO_COMA
-        {:
-            semantico.verificarCodigoInalcanzable(
+    {:
+        RESULT = new VariableDeclarationNode(
+                t,
+                id,
+                false,
+                e,
                 idleft + 1,
                 idright + 1
-            );
-            semantico.declararVariable(
-                id,
-                t,
-                false,
-                idleft,
-                idright
-            );
-        :}
-
-        | CONST tipo:t IDENTIFICADOR:id
-        ASIGNACION expresion
+        );
+    :}
+    | CONST:c tipo:t IDENTIFICADOR:id
+        ASIGNACION expresion:e
         PUNTO_COMA
-        {:
-            semantico.verificarCodigoInalcanzable(
-                idleft + 1,
-                idright + 1
-            );
-            semantico.declararVariable(
-                id,
+    {:
+        RESULT = new VariableDeclarationNode(
                 t,
-                false,
-                idleft,
-                idright
-            );
-        :}
+                id,
+                true,
+                e,
+                cleft + 1,
+                cright + 1
+        );
+    :}
     ;
 
 asignacion
     ::= IDENTIFICADOR:id ASIGNACION expresion:e
     {:
-        semantico.verificarCodigoInalcanzable(
-            idleft + 1,
-            idright + 1
-        );
-        semantico.verificarAsignacion(
-            id,
-            e,
-            idleft,
-            idright
+        RESULT = new AssignmentNode(
+                id,
+                AssignmentOperator.ASSIGN,
+                e,
+                idleft + 1,
+                idright + 1
         );
     :}
     | IDENTIFICADOR:id ASIG_SUMA expresion:e
     {:
-        semantico.verificarCodigoInalcanzable(
-            idleft + 1,
-            idright + 1
-        );
-        semantico.verificarAsignacion(
-            id,
-            e,
-            idleft,
-            idright
+        RESULT = new AssignmentNode(
+                id,
+                AssignmentOperator.ADD_ASSIGN,
+                e,
+                idleft + 1,
+                idright + 1
         );
     :}
     | IDENTIFICADOR:id ASIG_RESTA expresion:e
     {:
-        semantico.verificarCodigoInalcanzable(
-            idleft + 1,
-            idright + 1
-        );
-        semantico.verificarAsignacion(
-            id,
-            e,
-            idleft,
-            idright
+        RESULT = new AssignmentNode(
+                id,
+                AssignmentOperator.SUBTRACT_ASSIGN,
+                e,
+                idleft + 1,
+                idright + 1
         );
     :}
     | IDENTIFICADOR:id ASIG_MULT expresion:e
     {:
-        semantico.verificarCodigoInalcanzable(
-            idleft + 1,
-            idright + 1
-        );
-        semantico.verificarAsignacion(
-            id,
-            e,
-            idleft,
-            idright
+        RESULT = new AssignmentNode(
+                id,
+                AssignmentOperator.MULTIPLY_ASSIGN,
+                e,
+                idleft + 1,
+                idright + 1
         );
     :}
     | IDENTIFICADOR:id ASIG_DIV expresion:e
     {:
-        semantico.verificarCodigoInalcanzable(
-            idleft + 1,
-            idright + 1
-        );
-        semantico.verificarAsignacion(
-            id,
-            e,
-            idleft,
-            idright
+        RESULT = new AssignmentNode(
+                id,
+                AssignmentOperator.DIVIDE_ASSIGN,
+                e,
+                idleft + 1,
+                idright + 1
         );
     :}
     ;
 
-
 if_stmt
-    ::= IF
+    ::= IF:i
         PARENTESIS_ABRE
-        expresion
+        expresion:condicion
         PARENTESIS_CIERRA
-        sentencia
+        sentencia:entonces
+    {:
+        RESULT = new IfNode(
+                condicion,
+                entonces,
+                null,
+                ileft + 1,
+                iright + 1
+        );
+    :}
         %prec IF_SIN_ELSE
-
-    | IF
+    | IF:i
         PARENTESIS_ABRE
-        expresion
+        expresion:condicion
         PARENTESIS_CIERRA
-        sentencia
+        sentencia:entonces
         ELSE
-        sentencia
+        sentencia:sino
+    {:
+        RESULT = new IfNode(
+                condicion,
+                entonces,
+                sino,
+                ileft + 1,
+                iright + 1
+        );
+    :}
     ;
-
-
 
 while_stmt
-    ::= WHILE
+    ::= WHILE:w
         PARENTESIS_ABRE
-        expresion
+        expresion:condicion
         PARENTESIS_CIERRA
-        sentencia
+        sentencia:cuerpo
+    {:
+        RESULT = new WhileNode(
+                condicion,
+                cuerpo,
+                wleft + 1,
+                wright + 1
+        );
+    :}
     ;
-
-
 
 return_stmt
     ::= RETURN:r PUNTO_COMA
     {:
-        semantico.verificarReturn(
-            null,
-            rleft + 1,
-            rright + 1
+        RESULT = new ReturnNode(
+                null,
+                rleft + 1,
+                rright + 1
         );
     :}
-
     | RETURN:r expresion:e PUNTO_COMA
     {:
-        semantico.verificarReturn(
-            e,
-            rleft + 1,
-            rright + 1
+        RESULT = new ReturnNode(
+                e,
+                rleft + 1,
+                rright + 1
         );
     :}
-;
-
+    ;
 
 llamada_funcion
-::=
-IDENTIFICADOR:id
-PARENTESIS_ABRE
-argumentos:args
-PARENTESIS_CIERRA
-{:
-    semantico.verificarCodigoInalcanzable(
-        idleft + 1,
-        idright + 1
-    );
-    RESULT = semantico.verificarLlamadaFuncion(
-            id,
-            args,
-            idleft + 1,
-            idright + 1
-    );
-:}
-;
+    ::= IDENTIFICADOR:id
+        PARENTESIS_ABRE
+        argumentos:args
+        PARENTESIS_CIERRA
+    {:
+        RESULT = new CallExpressionNode(
+                id,
+                args,
+                idleft + 1,
+                idright + 1
+        );
+    :}
+    ;
 
 argumentos
     ::= lista_argumentos:l
@@ -443,14 +514,14 @@ argumentos
     :}
     |
     {:
-        RESULT = new ArrayList<TipoDato>();
+        RESULT = new ArrayList<ExpressionNode>();
     :}
     ;
 
 lista_argumentos
     ::= expresion:e
     {:
-        List<TipoDato> lista = new ArrayList<>();
+        List<ExpressionNode> lista = new ArrayList<>();
         lista.add(e);
         RESULT = lista;
     :}
@@ -460,7 +531,6 @@ lista_argumentos
         RESULT = l;
     :}
     ;
-
 
 expresion
     ::= exp_or:e
@@ -472,11 +542,12 @@ expresion
 exp_or
     ::= exp_or:a OR_LOGICO exp_and:b
     {:
-        RESULT = semantico.verificarOperacionLogica(
+        RESULT = new BinaryExpressionNode(
                 a,
+                BinaryOperator.OR,
                 b,
-                aleft,
-                aright
+                aleft + 1,
+                aright + 1
         );
     :}
     | exp_and:e
@@ -488,11 +559,12 @@ exp_or
 exp_and
     ::= exp_and:a AND_LOGICO exp_igualdad:b
     {:
-        RESULT = semantico.verificarOperacionLogica(
+        RESULT = new BinaryExpressionNode(
                 a,
+                BinaryOperator.AND,
                 b,
-                aleft,
-                aright
+                aleft + 1,
+                aright + 1
         );
     :}
     | exp_igualdad:e
@@ -504,20 +576,22 @@ exp_and
 exp_igualdad
     ::= exp_igualdad:a IGUALDAD exp_relacional:b
     {:
-        RESULT = semantico.verificarOperacionIgualdad(
+        RESULT = new BinaryExpressionNode(
                 a,
+                BinaryOperator.EQUAL,
                 b,
-                aleft,
-                aright
+                aleft + 1,
+                aright + 1
         );
     :}
     | exp_igualdad:a DIFERENTE exp_relacional:b
     {:
-        RESULT = semantico.verificarOperacionIgualdad(
+        RESULT = new BinaryExpressionNode(
                 a,
+                BinaryOperator.NOT_EQUAL,
                 b,
-                aleft,
-                aright
+                aleft + 1,
+                aright + 1
         );
     :}
     | exp_relacional:r
@@ -529,38 +603,42 @@ exp_igualdad
 exp_relacional
     ::= exp_relacional:a MENOR exp_aditiva:b
     {:
-        RESULT = semantico.verificarOperacionRelacional(
+        RESULT = new BinaryExpressionNode(
                 a,
+                BinaryOperator.LESS,
                 b,
-                aleft,
-                aright
+                aleft + 1,
+                aright + 1
         );
     :}
     | exp_relacional:a MAYOR exp_aditiva:b
     {:
-        RESULT = semantico.verificarOperacionRelacional(
+        RESULT = new BinaryExpressionNode(
                 a,
+                BinaryOperator.GREATER,
                 b,
-                aleft,
-                aright
+                aleft + 1,
+                aright + 1
         );
     :}
     | exp_relacional:a MENOR_IGUAL exp_aditiva:b
     {:
-        RESULT = semantico.verificarOperacionRelacional(
+        RESULT = new BinaryExpressionNode(
                 a,
+                BinaryOperator.LESS_EQUAL,
                 b,
-                aleft,
-                aright
+                aleft + 1,
+                aright + 1
         );
     :}
     | exp_relacional:a MAYOR_IGUAL exp_aditiva:b
     {:
-        RESULT = semantico.verificarOperacionRelacional(
+        RESULT = new BinaryExpressionNode(
                 a,
+                BinaryOperator.GREATER_EQUAL,
                 b,
-                aleft,
-                aright
+                aleft + 1,
+                aright + 1
         );
     :}
     | exp_aditiva:a
@@ -572,20 +650,22 @@ exp_relacional
 exp_aditiva
     ::= exp_aditiva:a SUMA exp_multiplicativa:b
     {:
-        RESULT = semantico.verificarOperacionAritmetica(
+        RESULT = new BinaryExpressionNode(
                 a,
+                BinaryOperator.ADD,
                 b,
-                aleft,
-                aright
+                aleft + 1,
+                aright + 1
         );
     :}
     | exp_aditiva:a RESTA exp_multiplicativa:b
     {:
-        RESULT = semantico.verificarOperacionAritmetica(
+        RESULT = new BinaryExpressionNode(
                 a,
+                BinaryOperator.SUBTRACT,
                 b,
-                aleft,
-                aright
+                aleft + 1,
+                aright + 1
         );
     :}
     | exp_multiplicativa:m
@@ -597,29 +677,32 @@ exp_aditiva
 exp_multiplicativa
     ::= exp_multiplicativa:a MULTIPLICACION exp_unaria:b
     {:
-        RESULT = semantico.verificarOperacionAritmetica(
+        RESULT = new BinaryExpressionNode(
                 a,
+                BinaryOperator.MULTIPLY,
                 b,
-                aleft,
-                aright
+                aleft + 1,
+                aright + 1
         );
     :}
     | exp_multiplicativa:a DIVISION exp_unaria:b
     {:
-        RESULT = semantico.verificarOperacionAritmetica(
+        RESULT = new BinaryExpressionNode(
                 a,
+                BinaryOperator.DIVIDE,
                 b,
-                aleft,
-                aright
+                aleft + 1,
+                aright + 1
         );
     :}
     | exp_multiplicativa:a MODULO exp_unaria:b
     {:
-        RESULT = semantico.verificarOperacionAritmetica(
+        RESULT = new BinaryExpressionNode(
                 a,
+                BinaryOperator.MODULO,
                 b,
-                aleft,
-                aright
+                aleft + 1,
+                aright + 1
         );
     :}
     | exp_unaria:u
@@ -629,17 +712,23 @@ exp_multiplicativa
     ;
 
 exp_unaria
-    ::= NOT_LOGICO exp_unaria:e
+    ::= NOT_LOGICO:notTok exp_unaria:e
     {:
-        RESULT = semantico.verificarNegacion(
+        RESULT = new UnaryExpressionNode(
+                UnaryOperator.NOT,
                 e,
-                eleft,
-                eright
+                notTokleft + 1,
+                notTokright + 1
         );
     :}
-    | RESTA exp_unaria:e
+    | RESTA:minusTok exp_unaria:e
     {:
-        RESULT = e;
+        RESULT = new UnaryExpressionNode(
+                UnaryOperator.NEGATE,
+                e,
+                minusTokleft + 1,
+                minusTokright + 1
+        );
     :}
     | exp_primaria:p
     {:
@@ -652,10 +741,10 @@ exp_primaria
         {: RESULT = l; :}
     | IDENTIFICADOR:id
         {:
-            RESULT = semantico.obtenerTipoVariable(
+            RESULT = new VariableReferenceNode(
                     id,
-                    idleft,
-                    idright
+                    idleft + 1,
+                    idright + 1
             );
         :}
     | llamada_funcion:t
@@ -667,16 +756,58 @@ exp_primaria
     ;
 
 literal
-    ::= NUM_ENTERO
-        {: RESULT = TipoDato.U8; :}
-    | NUM_HEX
-        {: RESULT = TipoDato.U8; :}
-    | NUM_BINARIO
-        {: RESULT = TipoDato.U8; :}
-    | CARACTER
-        {: RESULT = TipoDato.CHAR; :}
-    | BOOL_TRUE
-        {: RESULT = TipoDato.BOOL; :}
-    | BOOL_FALSE
-        {: RESULT = TipoDato.BOOL; :}
+    ::= NUM_ENTERO:n
+        {:
+            RESULT = new LiteralExpressionNode(
+                    TipoDato.U8,
+                    n,
+                    nleft + 1,
+                    nright + 1
+            );
+        :}
+    | NUM_HEX:n
+        {:
+            RESULT = new LiteralExpressionNode(
+                    TipoDato.U8,
+                    n,
+                    nleft + 1,
+                    nright + 1
+            );
+        :}
+    | NUM_BINARIO:n
+        {:
+            RESULT = new LiteralExpressionNode(
+                    TipoDato.U8,
+                    n,
+                    nleft + 1,
+                    nright + 1
+            );
+        :}
+    | CARACTER:c
+        {:
+            RESULT = new LiteralExpressionNode(
+                    TipoDato.CHAR,
+                    c,
+                    cleft + 1,
+                    cright + 1
+            );
+        :}
+    | BOOL_TRUE:b
+        {:
+            RESULT = new LiteralExpressionNode(
+                    TipoDato.BOOL,
+                    Boolean.TRUE,
+                    bleft + 1,
+                    bright + 1
+            );
+        :}
+    | BOOL_FALSE:b
+        {:
+            RESULT = new LiteralExpressionNode(
+                    TipoDato.BOOL,
+                    Boolean.FALSE,
+                    bleft + 1,
+                    bright + 1
+            );
+        :}
     ;

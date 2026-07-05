@@ -16,4 +16,4 @@ Write-Host "╔═════════════════════�
 Write-Host "║   Z80 Compiler GUI - Iniciando...          ║" -ForegroundColor Cyan
 Write-Host "╚════════════════════════════════════════════╝" -ForegroundColor Cyan
 Write-Host ""
-java -cp ($outputDir + ";" + $classPath) CompilerGUI
+java -cp ($outputDir + ";" + $classPath) prueba.CompilerGUI
