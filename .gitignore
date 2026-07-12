@@ -40,3 +40,18 @@ Thumbs.db
 # macOS
 # =========================
 .DS_Store
+
+# ============================
+# Archivos generados por SnakeLang
+# ============================
+
+out/
+
+*.asm
+*.hex
+*.lst
+*.obj
+
+# Archivos generados por CUP (solo si están en la raíz)
+ParserZ80.java
+sym.java
