@@ -1,10 +1,10 @@
 package parser;
 
 import java_cup.runtime.*;
-import semantic.AnalizadorSemantico;
 import semantic.TipoDato;
 import java.util.ArrayList;
 import java.util.List;
+import ast.*;
 
 parser code {:
     private SyntaxErrorException lastError = null;
@@ -15,15 +15,6 @@ parser code {:
 
     public void unrecovered_syntax_error(Symbol s) throws Exception {
         throw new SyntaxErrorException(s.left, s.right, s.value != null ? s.value.toString() : "EOF");
-    }
-
-    private AnalizadorSemantico semantico =
-            new AnalizadorSemantico();
-
-    public AnalizadorSemantico getSemantico(){
-
-        return semantico;
-
     }
 :};
 
@@ -88,39 +79,41 @@ terminal IF_SIN_ELSE;
 
 non terminal TipoDato tipo;
 
-non terminal programa;
-non terminal lista_funciones;
-non terminal funcion;
+non terminal ast.Program programa;
+non terminal java.util.List<ast.Function> lista_funciones;
+non terminal ast.Function funcion;
 
-non terminal parametros;
-non terminal lista_parametros;
-non terminal parametro;
+non terminal java.util.List<ast.Function.Param> parametros;
+non terminal java.util.List<ast.Function.Param> lista_parametros;
+non terminal ast.Function.Param parametro;
 
-non terminal bloque;
-non terminal lista_sentencias;
-non terminal sentencia;
+non terminal java.util.List<ast.Stmt> bloque;
+non terminal java.util.List<ast.Stmt> lista_sentencias;
+non terminal ast.Stmt sentencia;
 
-non terminal declaracion;
-non terminal asignacion;
-non terminal TipoDato llamada_funcion;
+non terminal ast.Stmt declaracion;
+non terminal ast.Stmt asignacion;
+non terminal ast.Expr llamada_funcion;
 
-non terminal List<TipoDato> argumentos;
-non terminal List<TipoDato> lista_argumentos;
+non terminal java.util.List<ast.Expr> argumentos;
+non terminal java.util.List<ast.Expr> lista_argumentos;
 
-non terminal if_stmt;
-non terminal while_stmt;
-non terminal return_stmt;
+non terminal ast.Stmt if_stmt;
+non terminal ast.Stmt while_stmt;
+non terminal ast.Stmt return_stmt;
 
-non terminal TipoDato expresion;
-non terminal TipoDato exp_or;
-non terminal TipoDato exp_and;
-non terminal TipoDato exp_igualdad;
-non terminal TipoDato exp_relacional;
-non terminal TipoDato exp_aditiva;
-non terminal TipoDato exp_multiplicativa;
-non terminal TipoDato exp_unaria;
-non terminal TipoDato exp_primaria;
-non terminal TipoDato literal;
+non terminal ast.Expr expresion;
+non terminal ast.Expr exp_or;
+non terminal ast.Expr exp_and;
+non terminal ast.Expr exp_igualdad;
+non terminal ast.Expr exp_relacional;
+non terminal ast.Expr exp_aditiva;
+non terminal ast.Expr exp_multiplicativa;
+non terminal ast.Expr exp_unaria;
+non terminal ast.Expr exp_primaria;
+non terminal ast.Expr literal;
+
+
 
 
 precedence left OR_LOGICO;
@@ -150,39 +143,45 @@ start with programa;
 
 
 programa
-    ::= lista_funciones
+    ::= lista_funciones:funciones
+    {:
+        RESULT = new ast.Program(
+            funciones,
+            1,
+            1
+        );
+    :}
     ;
 
 lista_funciones
-    ::= lista_funciones funcion
-    | funcion
+    ::= lista_funciones:funciones funcion:funcion
+    {:
+        funciones.add(funcion);
+        RESULT = funciones;
+    :}
+    | funcion:funcion
+    {:
+        java.util.List<ast.Function> funciones = new java.util.ArrayList<>();
+        funciones.add(funcion);
+        RESULT = funciones;
+    :}
     ;
-
 
 funcion
     ::= tipo:t IDENTIFICADOR:id
-    {:
-        semantico.declararFuncion(
-            id,
-            t,
-            idleft + 1,
-            idright + 1
-        );
-        semantico.entrarFuncion(
-            id,
-            t,
-            idleft + 1,
-            idright + 1
-        );
-    :}
-
     PARENTESIS_ABRE
-    parametros
+    parametros:params
     PARENTESIS_CIERRA
-    bloque
-
+    bloque:body
     {:
-        semantico.salirFuncion();
+        RESULT = new ast.Function(
+            t,
+            id,
+            params,
+            body,
+            idleft + 1,
+            idright + 1
+        );
     :}
 ;
 
@@ -205,19 +204,34 @@ tipo
 
 
 parametros
-    ::= lista_parametros
+    ::= lista_parametros:params
+    {:
+        RESULT = params;
+    :}
     |
+    {:
+        RESULT = new java.util.ArrayList<ast.Function.Param>();
+    :}
     ;
 
 lista_parametros
-    ::= parametro
-    | lista_parametros COMA parametro
+    ::= parametro:param
+    {:
+        java.util.List<ast.Function.Param> params = new java.util.ArrayList<>();
+        params.add(param);
+        RESULT = params;
+    :}
+    | lista_parametros:params COMA parametro:param
+    {:
+        params.add(param);
+        RESULT = params;
+    :}
     ;
 
 parametro
     ::= tipo:t IDENTIFICADOR:id
     {:
-        semantico.declararParametro(
+        RESULT = new ast.Function.Param(
             id,
             t,
             idleft + 1,
@@ -226,73 +240,108 @@ parametro
     :}
 ;
 
-
 bloque
-    ::= LLAVE_ABRE lista_sentencias LLAVE_CIERRA
+    ::= LLAVE_ABRE lista_sentencias:sentences LLAVE_CIERRA
+    {:
+        RESULT = sentences;
+    :}
     ;
 
 lista_sentencias
-    ::= lista_sentencias sentencia
+    ::= lista_sentencias:sentences sentencia:stmt
+    {:
+        sentences.add(stmt);
+        RESULT = sentences;
+    :}
     |
+    {:
+        RESULT = new java.util.ArrayList<ast.Stmt>();
+    :}
     ;
 
 sentencia
-    ::= declaracion
-    | asignacion PUNTO_COMA
-    | llamada_funcion PUNTO_COMA
-    | if_stmt
-    | while_stmt
-    | return_stmt
-    | bloque
+    ::= declaracion:d
+    {:
+        RESULT = d;
+    :}
+    | asignacion:a PUNTO_COMA
+    {:
+        RESULT = a;
+    :}
+    | llamada_funcion:e PUNTO_COMA
+    {:
+        RESULT = new ast.Stmt.ExprStmt(
+            e,
+            e.linea,
+            e.columna
+        );
+    :}
+    | if_stmt:i
+    {:
+        RESULT = i;
+    :}
+    | while_stmt:w
+    {:
+        RESULT = w;
+    :}
+    | return_stmt:r
+    {:
+        RESULT = r;
+    :}
+    | bloque:b
+    {:
+        int linea = 0;
+        int columna = 0;
+        if (!b.isEmpty()) {
+            linea = b.get(0).linea;
+            columna = b.get(0).columna;
+        }
+        RESULT = new ast.Stmt.BlockStmt(
+            b,
+            linea,
+            columna
+        );
+    :}
     ;
 
 declaracion
     ::= tipo:t IDENTIFICADOR:id PUNTO_COMA
     {:
-        semantico.verificarCodigoInalcanzable(
+        RESULT = new ast.VarDecl(
+            t,
+            id,
+            null,
+            false,
             idleft + 1,
             idright + 1
-        );
-        semantico.declararVariable(
-            id,
-            t,
-            false,
-            idleft,
-            idright
         );
     :}
 
     | tipo:t IDENTIFICADOR:id
-        ASIGNACION expresion
+        ASIGNACION expresion:e
         PUNTO_COMA
         {:
-            semantico.verificarCodigoInalcanzable(
+            RESULT = new ast.VarDecl(
+                t,
+                id,
+                e,
+                false,
                 idleft + 1,
                 idright + 1
-            );
-            semantico.declararVariable(
-                id,
-                t,
-                false,
-                idleft,
-                idright
             );
         :}
 
-        | CONST tipo:t IDENTIFICADOR:id
-        ASIGNACION expresion
+    | CONST tipo:t IDENTIFICADOR:id
+        ASIGNACION expresion:e
         PUNTO_COMA
         {:
-            semantico.verificarCodigoInalcanzable(
+            RESULT = new ast.VarDecl(
+                t,
+                id,
+                e,
+                true,
                 idleft + 1,
                 idright + 1
-            );
-            semantico.declararVariable(
-                id,
-                t,
-                false,
-                idleft,
-                idright
             );
         :}
     ;
@@ -300,67 +349,87 @@ declaracion
 asignacion
     ::= IDENTIFICADOR:id ASIGNACION expresion:e
     {:
-        semantico.verificarCodigoInalcanzable(
-            idleft + 1,
-            idright + 1
-        );
-        semantico.verificarAsignacion(
+        RESULT = new ast.Assign(
             id,
             e,
-            idleft,
-            idright
+            idleft + 1,
+            idright + 1
         );
     :}
     | IDENTIFICADOR:id ASIG_SUMA expresion:e
     {:
-        semantico.verificarCodigoInalcanzable(
+        RESULT = new ast.Assign(
+            id,
+            new ast.BinaryExpr(
+                "+",
+                new ast.VarExpr(
+                    id,
+                    idleft + 1,
+                    idright + 1
+                ),
+                e,
+                idleft + 1,
+                idright + 1
+            ),
             idleft + 1,
             idright + 1
-        );
-        semantico.verificarAsignacion(
-            id,
-            e,
-            idleft,
-            idright
         );
     :}
     | IDENTIFICADOR:id ASIG_RESTA expresion:e
     {:
-        semantico.verificarCodigoInalcanzable(
+        RESULT = new ast.Assign(
+            id,
+            new ast.BinaryExpr(
+                "-",
+                new ast.VarExpr(
+                    id,
+                    idleft + 1,
+                    idright + 1
+                ),
+                e,
+                idleft + 1,
+                idright + 1
+            ),
             idleft + 1,
             idright + 1
-        );
-        semantico.verificarAsignacion(
-            id,
-            e,
-            idleft,
-            idright
         );
     :}
     | IDENTIFICADOR:id ASIG_MULT expresion:e
     {:
-        semantico.verificarCodigoInalcanzable(
+        RESULT = new ast.Assign(
+            id,
+            new ast.BinaryExpr(
+                "*",
+                new ast.VarExpr(
+                    id,
+                    idleft + 1,
+                    idright + 1
+                ),
+                e,
+                idleft + 1,
+                idright + 1
+            ),
             idleft + 1,
             idright + 1
-        );
-        semantico.verificarAsignacion(
-            id,
-            e,
-            idleft,
-            idright
         );
     :}
     | IDENTIFICADOR:id ASIG_DIV expresion:e
     {:
-        semantico.verificarCodigoInalcanzable(
+        RESULT = new ast.Assign(
+            id,
+            new ast.BinaryExpr(
+                "/",
+                new ast.VarExpr(
+                    id,
+                    idleft + 1,
+                    idright + 1
+                ),
+                e,
+                idleft + 1,
+                idright + 1
+            ),
             idleft + 1,
             idright + 1
-        );
-        semantico.verificarAsignacion(
-            id,
-            e,
-            idleft,
-            idright
         );
     :}
     ;
@@ -369,18 +438,36 @@ asignacion
 if_stmt
     ::= IF
         PARENTESIS_ABRE
-        expresion
+        expresion:cond
         PARENTESIS_CIERRA
-        sentencia
+        sentencia:thenBranch
+        {:
+            RESULT = new ast.IfStmt(
+                cond,
+                thenBranch,
+                null,
+                cond.linea,
+                cond.columna
+            );
+        :}
         %prec IF_SIN_ELSE
 
     | IF
         PARENTESIS_ABRE
-        expresion
+        expresion:cond
         PARENTESIS_CIERRA
-        sentencia
+        sentencia:thenBranch
         ELSE
-        sentencia
+        sentencia:elseBranch
+        {:
+            RESULT = new ast.IfStmt(
+                cond,
+                thenBranch,
+                elseBranch,
+                cond.linea,
+                cond.columna
+            );
+        :}
     ;
 
 
@@ -388,9 +475,17 @@ if_stmt
 while_stmt
     ::= WHILE
         PARENTESIS_ABRE
-        expresion
+        expresion:cond
         PARENTESIS_CIERRA
-        sentencia
+        sentencia:body
+        {:
+            RESULT = new ast.WhileStmt(
+                cond,
+                body,
+                cond.linea,
+                cond.columna
+            );
+        :}
     ;
 
 
@@ -398,7 +493,7 @@ while_stmt
 return_stmt
     ::= RETURN:r PUNTO_COMA
     {:
-        semantico.verificarReturn(
+        RESULT = new ast.ReturnStmt(
             null,
             rleft + 1,
             rright + 1
@@ -407,7 +502,7 @@ return_stmt
 
     | RETURN:r expresion:e PUNTO_COMA
     {:
-        semantico.verificarReturn(
+        RESULT = new ast.ReturnStmt(
             e,
             rleft + 1,
             rright + 1
@@ -422,16 +517,12 @@ IDENTIFICADOR:id
 PARENTESIS_ABRE
 argumentos:args
 PARENTESIS_CIERRA
-{:
-    semantico.verificarCodigoInalcanzable(
+{: 
+    RESULT = new ast.CallExpr(
+        id,
+        args,
         idleft + 1,
         idright + 1
-    );
-    RESULT = semantico.verificarLlamadaFuncion(
-            id,
-            args,
-            idleft + 1,
-            idright + 1
     );
 :}
 ;
@@ -443,14 +534,14 @@ argumentos
     :}
     |
     {:
-        RESULT = new ArrayList<TipoDato>();
+        RESULT = new ArrayList<ast.Expr>();
     :}
     ;
 
 lista_argumentos
     ::= expresion:e
     {:
-        List<TipoDato> lista = new ArrayList<>();
+        java.util.List<ast.Expr> lista = new ArrayList<>();
         lista.add(e);
         RESULT = lista;
     :}
@@ -472,11 +563,12 @@ expresion
 exp_or
     ::= exp_or:a OR_LOGICO exp_and:b
     {:
-        RESULT = semantico.verificarOperacionLogica(
-                a,
-                b,
-                aleft,
-                aright
+        RESULT = new ast.BinaryExpr(
+            "||",
+            a,
+            b,
+            a.linea,
+            a.columna
         );
     :}
     | exp_and:e
@@ -488,11 +580,12 @@ exp_or
 exp_and
     ::= exp_and:a AND_LOGICO exp_igualdad:b
     {:
-        RESULT = semantico.verificarOperacionLogica(
-                a,
-                b,
-                aleft,
-                aright
+        RESULT = new ast.BinaryExpr(
+            "&&",
+            a,
+            b,
+            a.linea,
+            a.columna
         );
     :}
     | exp_igualdad:e
@@ -504,20 +597,22 @@ exp_and
 exp_igualdad
     ::= exp_igualdad:a IGUALDAD exp_relacional:b
     {:
-        RESULT = semantico.verificarOperacionIgualdad(
-                a,
-                b,
-                aleft,
-                aright
+        RESULT = new ast.BinaryExpr(
+            "==",
+            a,
+            b,
+            a.linea,
+            a.columna
         );
     :}
     | exp_igualdad:a DIFERENTE exp_relacional:b
     {:
-        RESULT = semantico.verificarOperacionIgualdad(
-                a,
-                b,
-                aleft,
-                aright
+        RESULT = new ast.BinaryExpr(
+            "!=",
+            a,
+            b,
+            a.linea,
+            a.columna
         );
     :}
     | exp_relacional:r
@@ -529,38 +624,42 @@ exp_igualdad
 exp_relacional
     ::= exp_relacional:a MENOR exp_aditiva:b
     {:
-        RESULT = semantico.verificarOperacionRelacional(
-                a,
-                b,
-                aleft,
-                aright
+        RESULT = new ast.BinaryExpr(
+            "<",
+            a,
+            b,
+            a.linea,
+            a.columna
         );
     :}
     | exp_relacional:a MAYOR exp_aditiva:b
     {:
-        RESULT = semantico.verificarOperacionRelacional(
-                a,
-                b,
-                aleft,
-                aright
+        RESULT = new ast.BinaryExpr(
+            ">",
+            a,
+            b,
+            a.linea,
+            a.columna
         );
     :}
     | exp_relacional:a MENOR_IGUAL exp_aditiva:b
     {:
-        RESULT = semantico.verificarOperacionRelacional(
-                a,
-                b,
-                aleft,
-                aright
+        RESULT = new ast.BinaryExpr(
+            "<=",
+            a,
+            b,
+            a.linea,
+            a.columna
         );
     :}
     | exp_relacional:a MAYOR_IGUAL exp_aditiva:b
     {:
-        RESULT = semantico.verificarOperacionRelacional(
-                a,
-                b,
-                aleft,
-                aright
+        RESULT = new ast.BinaryExpr(
+            ">=",
+            a,
+            b,
+            a.linea,
+            a.columna
         );
     :}
     | exp_aditiva:a
@@ -572,20 +671,22 @@ exp_relacional
 exp_aditiva
     ::= exp_aditiva:a SUMA exp_multiplicativa:b
     {:
-        RESULT = semantico.verificarOperacionAritmetica(
-                a,
-                b,
-                aleft,
-                aright
+        RESULT = new ast.BinaryExpr(
+            "+",
+            a,
+            b,
+            a.linea,
+            a.columna
         );
     :}
     | exp_aditiva:a RESTA exp_multiplicativa:b
     {:
-        RESULT = semantico.verificarOperacionAritmetica(
-                a,
-                b,
-                aleft,
-                aright
+        RESULT = new ast.BinaryExpr(
+            "-",
+            a,
+            b,
+            a.linea,
+            a.columna
         );
     :}
     | exp_multiplicativa:m
@@ -597,29 +698,32 @@ exp_aditiva
 exp_multiplicativa
     ::= exp_multiplicativa:a MULTIPLICACION exp_unaria:b
     {:
-        RESULT = semantico.verificarOperacionAritmetica(
-                a,
-                b,
-                aleft,
-                aright
+        RESULT = new ast.BinaryExpr(
+            "*",
+            a,
+            b,
+            a.linea,
+            a.columna
         );
     :}
     | exp_multiplicativa:a DIVISION exp_unaria:b
     {:
-        RESULT = semantico.verificarOperacionAritmetica(
-                a,
-                b,
-                aleft,
-                aright
+        RESULT = new ast.BinaryExpr(
+            "/",
+            a,
+            b,
+            a.linea,
+            a.columna
         );
     :}
     | exp_multiplicativa:a MODULO exp_unaria:b
     {:
-        RESULT = semantico.verificarOperacionAritmetica(
-                a,
-                b,
-                aleft,
-                aright
+        RESULT = new ast.BinaryExpr(
+            "%",
+            a,
+            b,
+            a.linea,
+            a.columna
         );
     :}
     | exp_unaria:u
@@ -631,15 +735,23 @@ exp_multiplicativa
 exp_unaria
     ::= NOT_LOGICO exp_unaria:e
     {:
-        RESULT = semantico.verificarNegacion(
-                e,
-                eleft,
-                eright
+        // not implemented as AST unary; fallback to child
+        RESULT = new ast.UnaryExpr(
+            "!",
+            e,
+            e.linea,
+            e.columna
         );
     :}
     | RESTA exp_unaria:e
     {:
-        RESULT = e;
+        // unary minus not implemented explicitly
+        RESULT = new ast.UnaryExpr(
+            "u-",
+            e,
+            e.linea,
+            e.columna
+        );
     :}
     | exp_primaria:p
     {:
@@ -652,10 +764,10 @@ exp_primaria
         {: RESULT = l; :}
     | IDENTIFICADOR:id
         {:
-            RESULT = semantico.obtenerTipoVariable(
-                    id,
-                    idleft,
-                    idright
+            RESULT = new ast.VarExpr(
+                id,
+                idleft + 1,
+                idright + 1
             );
         :}
     | llamada_funcion:t
@@ -667,16 +779,46 @@ exp_primaria
     ;
 
 literal
-    ::= NUM_ENTERO
-        {: RESULT = TipoDato.U8; :}
-    | NUM_HEX
-        {: RESULT = TipoDato.U8; :}
-    | NUM_BINARIO
-        {: RESULT = TipoDato.U8; :}
-    | CARACTER
-        {: RESULT = TipoDato.CHAR; :}
-    | BOOL_TRUE
-        {: RESULT = TipoDato.BOOL; :}
-    | BOOL_FALSE
-        {: RESULT = TipoDato.BOOL; :}
+    ::= NUM_ENTERO:num
+        {: RESULT = new ast.LiteralExpr(
+            num.toString(),
+            TipoDato.U8,
+            numleft + 1,
+            numright + 1
+        ); :}
+    | NUM_HEX:num
+        {: RESULT = new ast.LiteralExpr(
+            num.toString(),
+            TipoDato.U8,
+            numleft + 1,
+            numright + 1
+        ); :}
+    | NUM_BINARIO:num
+        {: RESULT = new ast.LiteralExpr(
+            num.toString(),
+            TipoDato.U8,
+            numleft + 1,
+            numright + 1
+        ); :}
+    | CARACTER:c
+        {: RESULT = new ast.LiteralExpr(
+            c.toString(),
+            TipoDato.CHAR,
+            cleft + 1,
+            cright + 1
+        ); :}
+    | BOOL_TRUE:b
+        {: RESULT = new ast.LiteralExpr(
+            b.toString(),
+            TipoDato.BOOL,
+            bleft + 1,
+            bright + 1
+        ); :}
+    | BOOL_FALSE:b
+        {: RESULT = new ast.LiteralExpr(
+            b.toString(),
+            TipoDato.BOOL,
+            bleft + 1,
+            bright + 1
+        ); :}
     ;

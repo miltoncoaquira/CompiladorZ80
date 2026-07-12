@@ -11,6 +11,7 @@ public class Simbolo {
     private boolean constante;
     private boolean inicializado;
     private boolean utilizado;
+    private boolean definido;
     private int linea;
     private int columna;
     private List<TipoDato> parametros;
@@ -31,6 +32,7 @@ public class Simbolo {
         this.constante = constante;
         this.inicializado = inicializado;
         this.utilizado = false;
+        this.definido = false;
         this.linea = linea;
         this.columna = columna;
         this.parametros = new ArrayList<>();
@@ -80,6 +82,14 @@ public class Simbolo {
 
     public void setUtilizado(boolean utilizado) {
         this.utilizado = utilizado;
+    }
+
+    public void setDefinido(boolean definido) {
+        this.definido = definido;
+    }
+
+    public boolean estaDefinido() {
+        return definido;
     }
 
     public void setScope(String scope) {

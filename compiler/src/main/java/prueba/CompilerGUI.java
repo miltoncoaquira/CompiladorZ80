@@ -5,12 +5,18 @@ import parser.sym;
 import javax.swing.*;
 import java.awt.*;
 import java.io.StringReader;
+import java.io.IOException;
+import ir.IntermediateCodeGenerator;
+import ir.IRProgram;
 import java_cup.runtime.Symbol;
+import semantic.AnalizadorSemantico;
+import semantic.GeneradorZ80;
 
 public class CompilerGUI extends JFrame {
     private JTextArea inputArea;
     private JTextArea lexicalOutput;
     private JTextArea syntacticOutput;
+    private JTextArea irOutput;
     private JButton analyzeLexicalBtn;
     private JButton analyzeSyntacticBtn;
     private JButton clearBtn;
@@ -282,7 +288,7 @@ public class CompilerGUI extends JFrame {
     }
 
     private JPanel createRightPanel() {
-        JPanel panel = new JPanel(new GridLayout(2, 1, 10, 10));
+        JPanel panel = new JPanel(new GridLayout(3, 1, 10, 10));
         
         // Resultados léxicos
         JPanel lexicalPanel = new JPanel(new BorderLayout(5, 5));
@@ -352,6 +358,37 @@ public class CompilerGUI extends JFrame {
         
         panel.add(lexicalPanel);
         panel.add(syntacticPanel);
+
+        // IR panel
+        JPanel irPanel = new JPanel(new BorderLayout(5,5));
+        irPanel.setBorder(
+            BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(
+                    new Color(190,200,215),
+                    1
+                ),
+                BorderFactory.createTitledBorder(
+                    BorderFactory.createEmptyBorder(),
+                    "🔁 CÓDIGO INTERMEDIO (TAC)",
+                    0,
+                    0,
+                    new Font("Segoe UI", Font.BOLD, 13),
+                    new Color(153,102,51)
+                )
+            )
+        );
+        irOutput = new JTextArea();
+        irOutput.setFont(new Font("Consolas", Font.PLAIN, currentFontSize));
+        irOutput.setEditable(false);
+        irOutput.setBackground(currentBgColor);
+        irOutput.setForeground(new Color(44,62,80));
+        irOutput.setMargin(new Insets(10,10,10,10));
+        JScrollPane irScroll = new JScrollPane(irOutput);
+        irScroll.setBorder(BorderFactory.createEmptyBorder());
+        irScroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+        irScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        irPanel.add(irScroll, BorderLayout.CENTER);
+        panel.add(irPanel);
         return panel;
     }
 
@@ -360,6 +397,7 @@ public class CompilerGUI extends JFrame {
         inputArea.setFont(new Font("Consolas", Font.PLAIN, currentFontSize));
         lexicalOutput.setFont(new Font("Consolas", Font.PLAIN, currentFontSize));
         syntacticOutput.setFont(new Font("Consolas", Font.PLAIN, currentFontSize));
+        if (irOutput != null) irOutput.setFont(new Font("Consolas", Font.PLAIN, currentFontSize));
     }
 
     private void updateBackgroundColor() {
@@ -385,6 +423,7 @@ public class CompilerGUI extends JFrame {
         }
         lexicalOutput.setBackground(currentBgColor);
         syntacticOutput.setBackground(currentBgColor);
+        if (irOutput != null) irOutput.setBackground(currentBgColor);
     }
 
     private void performLexicalAnalysis() {
@@ -446,44 +485,59 @@ public class CompilerGUI extends JFrame {
             ParserZ80 parser = new ParserZ80(lexer);
 
             Object result = parser.parse();
-
             statusLabel.setText("🧠 Análisis Sintáctico completado");
 
-            String reporte =
-                parser.getSemantico()
-                    .generarReporteSemantico();
-            
-            if (result != null) {
-                mostrarExito(
-                        syntacticOutput,
-                        "ANÁLISIS SINTÁCTICO EXITOSO\n\n"
-                );
-                syntacticOutput.append("El código fuente es válido según la gramática Z80.\n");
-                syntacticOutput.append("\nResultado del análisis: " + result.toString());
-                syntacticOutput.append("\n\n");
-                syntacticOutput.append(reporte);
-            } else {
-                mostrarExito(
-                        syntacticOutput,
-                        "ANÁLISIS COMPLETADO\n\n"
-                );
-                syntacticOutput.append("El código fue procesado correctamente.");
+            ast.Program program = null;
+            if (result instanceof ast.Program) {
+                program = (ast.Program) result;
+            } else if (result instanceof java_cup.runtime.Symbol) {
+                java_cup.runtime.Symbol symResult = (java_cup.runtime.Symbol) result;
+                if (symResult.value instanceof ast.Program) {
+                    program = (ast.Program) symResult.value;
+                }
+            }
+
+            if (program != null) {
+                AnalizadorSemantico semantico = new AnalizadorSemantico();
+                semantico.analizarAST(program);
+                String reporte = semantico.generarReporteSemantico();
+                boolean hayErrores = !semantico.getErrores().isEmpty();
+
+                if (!hayErrores) {
+                    // Paso 3: Generar IR
+                    IntermediateCodeGenerator irGen = new IntermediateCodeGenerator();
+                    program.acceptIR(irGen);
+                    IRProgram irp = irGen.getIRProgram();
+                    if (irOutput != null) irOutput.setText(irp != null ? irp.toString() : "");
+                    try {
+                        irp.writeTo("out/program.ir");
+                    } catch (IOException ioe) {
+                        System.err.println("No se pudo escribir out/program.ir: " + ioe.getMessage());
+                    }
+
+                    // Paso 3b: Generar ASM
+                    System.out.println("Ejecutando generador Z80...");
+                    GeneradorZ80 generadorEnsamblador = new GeneradorZ80();
+
+                    // ¡ESTA ES LA LÍNEA MÁGICA QUE FALTABA!
+                    // Aquí le pasas el IR para que lo traduzca a lenguaje ensamblador
+                    generadorEnsamblador.traducirIR(irp); 
+
+                    // Y ahora sí, le dices que guarde todo lo traducido en el archivo
+                    generadorEnsamblador.compilarArchivo("program.asm");
+                    
+                    mostrarExito(syntacticOutput, "ANÁLISIS EXITOSO\n\n");
+                    syntacticOutput.append(reporte);
+                } else {
+                    if (irOutput != null) irOutput.setText("");
+                    mostrarError(syntacticOutput, "ERRORES SEMÁNTICOS:\n\n");
+                    syntacticOutput.append(reporte);
+                }
             }
         } catch (Exception e) {
-            String errorMsg = e.getMessage();
-            if (errorMsg == null) {
-                errorMsg = e.getClass().getSimpleName();
-            }
-            
-            mostrarError(
-                    syntacticOutput,
-                    "ERROR DE SINTAXIS DETECTADO\n\n"
-            );
+            String errorMsg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            mostrarError(syntacticOutput, "ERROR DE SINTAXIS DETECTADO\n\n");
             syntacticOutput.append(errorMsg);
-            
-            if (e.getClass().getSimpleName().contains("SyntaxError")) {
-                syntacticOutput.append("\n\nEl código contiene errores que impiden el análisis sintáctico.");
-            }
         }
     }
 
@@ -492,8 +546,10 @@ public class CompilerGUI extends JFrame {
         inputArea.setText("");
         lexicalOutput.setText("");
         syntacticOutput.setText("");
+        irOutput.setText("");
         lexicalOutput.setForeground(new Color(44,62,80));
         syntacticOutput.setForeground(new Color(44,62,80));
+        irOutput.setForeground(new Color(44,62,80));
     }
 
     private void mostrarExito(JTextArea area, String mensaje){

@@ -8,10 +8,10 @@ public class AnalizadorSemantico {
     private final TablaSimbolos tabla;
     private final Scope scope;
     private final List<ErrorSemantico> errores;
+    private final List<String> advertencias;
     private TipoDato retornoFuncionActual = null;
     private String nombreFuncionActual = null;
     private boolean retornoEncontrado = false;
-    private boolean codigoInalcanzable = false;
     private int lineaFuncionActual;
     private int columnaFuncionActual;
     private StringBuilder reporte = new StringBuilder();
@@ -20,6 +20,8 @@ public class AnalizadorSemantico {
         tabla = new TablaSimbolos();
         scope = new Scope();
         errores = new ArrayList<>();
+        advertencias = new ArrayList<>();
+        registrarFuncionesInternas();
     }
 
     public TablaSimbolos getTablaSimbolos() {
@@ -31,6 +33,26 @@ public class AnalizadorSemantico {
 
     public List<ErrorSemantico> getErrores() {
         return errores;
+    }
+
+    public List<String> getAdvertencias() {
+        return advertencias;
+    }
+
+    private void registrarFuncionesInternas() {
+        Simbolo print = new Simbolo(
+                "print",
+                TipoDato.VOID,
+                CategoriaSimbolo.FUNCION,
+                "global",
+                false,
+                true,
+                0,
+                0
+        );
+        // print recibe un parámetro U8
+        print.agregarParametro(TipoDato.U8);
+        tabla.insertar(print);
     }
 
     public void limpiarReporte() {
@@ -84,24 +106,27 @@ public class AnalizadorSemantico {
     }
 
     public void salirFuncion(){
-    if(retornoFuncionActual != TipoDato.VOID && !retornoEncontrado){
-        errores.add(
-            new ErrorSemantico(
-                "La función \"" +
-                nombreFuncionActual +
-                "\" debe retornar un valor de tipo " +
-                retornoFuncionActual + ".",
-                lineaFuncionActual,
-                columnaFuncionActual
-            )
-        );
+        if(retornoFuncionActual != TipoDato.VOID && !retornoEncontrado){
+            errores.add(
+                new ErrorSemantico(
+                    "La función \"" +
+                    nombreFuncionActual +
+                    "\" debe retornar un valor de tipo " +
+                    retornoFuncionActual + ".",
+                    lineaFuncionActual,
+                    columnaFuncionActual
+                )
+            );
+        }
+        scope.salirScope();
+        nombreFuncionActual = null;
+        retornoFuncionActual = null;
+        retornoEncontrado = false;
     }
-    scope.salirScope();
-    nombreFuncionActual = null;
-    retornoFuncionActual = null;
-    codigoInalcanzable = false;
-    retornoEncontrado = false;
-}
+
+    public void agregarAdvertencia(String mensaje) {
+        advertencias.add(mensaje);
+    }
 
     /*
     * =====================================
@@ -175,6 +200,329 @@ public class AnalizadorSemantico {
         if(funcion != null){
             funcion.agregarParametro(tipo);
         }
+    }
+
+
+    public void analizarAST(ast.Program program) {
+        if (program == null) {
+            return;
+        }
+
+        for (ast.Function function : program.functions) {
+            analizarFuncion(function);
+        }
+    }
+
+    private void analizarFuncion(ast.Function function) {
+        if (function == null) {
+            return;
+        }
+        declararFuncion(
+                function.name,
+                function.returnType,
+                function.linea,
+                function.columna
+        );
+        entrarFuncion(
+                function.name,
+                function.returnType,
+                function.linea,
+                function.columna
+        );
+        for (ast.Function.Param param : function.params) {
+            if (param != null) {
+                declararParametro(
+                        param.name,
+                        param.tipo,
+                        param.linea,
+                        param.columna
+                );
+            }
+        }
+        boolean flujoTerminado = false;
+        for (ast.Stmt stmt : function.body) {
+
+            if (flujoTerminado) {
+                errores.add(
+                    new ErrorSemantico(
+                        "Código inalcanzable después de un return.",
+                        stmt.linea,
+                        stmt.columna
+                    )
+                );
+                continue;
+            }
+            flujoTerminado = analizarStmt(stmt);
+        }
+        salirFuncion();
+    }
+
+    private boolean analizarStmt(ast.Stmt stmt) {
+        if (stmt == null) {
+            return false;
+        }
+
+        if (stmt instanceof ast.VarDecl) {
+            ast.VarDecl decl = (ast.VarDecl) stmt;
+            declararVariable(
+                    decl.name,
+                    decl.tipo,
+                    decl.constante,
+                    decl.linea,
+                    decl.columna
+            );
+            if (decl.init != null) {
+                TipoDato tipoInit = evaluarTipoExpr(decl.init);
+                if (tipoInit != null) {
+                    Simbolo simbolo = buscarVariable(
+                            decl.name,
+                            decl.linea,
+                            decl.columna
+                    );
+                    if (simbolo != null) {
+                        TipoDato tipoVariable = simbolo.getTipo();
+                        if (tipoVariable == tipoInit ||
+                            (esEntero(tipoVariable) && esEntero(tipoInit))) {
+                            simbolo.setInicializado(true);
+                            simbolo.setDefinido(true);
+                        } else {
+                            errores.add(
+                                new ErrorSemantico(
+                                    "No se puede asignar un valor de tipo "
+                                    + tipoInit +
+                                    " a una variable de tipo "
+                                    + tipoVariable + ".",
+                                    decl.linea,
+                                    decl.columna
+                                )
+                            );
+                        }
+                    }
+                }
+            }
+        } else if (stmt instanceof ast.Assign) {
+            ast.Assign assign = (ast.Assign) stmt;
+            TipoDato tipoExpr = evaluarTipoExpr(assign.value);
+            verificarAsignacion(assign.target, tipoExpr, assign.linea, assign.columna);
+            marcarDefinicion(assign.target, assign.linea, assign.columna);
+            marcarUso(assign.target, assign.linea, assign.columna);
+        } else if (stmt instanceof ast.Stmt.ExprStmt) {
+            ast.Stmt.ExprStmt exprStmt = (ast.Stmt.ExprStmt) stmt;
+            if (exprStmt.expr != null) {
+                evaluarTipoExpr(exprStmt.expr);
+            }
+        } else if (stmt instanceof ast.Stmt.BlockStmt) {
+            ast.Stmt.BlockStmt block =
+                    (ast.Stmt.BlockStmt) stmt;
+            entrarBloque();
+            boolean flujoTerminado = false;
+            for (ast.Stmt s : block.statements) {
+                if (flujoTerminado) {
+                    errores.add(
+                        new ErrorSemantico(
+                            "Código inalcanzable después de un return.",
+                            s.linea,
+                            s.columna
+                        )
+                    );
+                    continue;
+                }
+                flujoTerminado = analizarStmt(s);
+            }
+            salirScope();
+            return flujoTerminado;
+        } else if (stmt instanceof ast.IfStmt) {
+            ast.IfStmt ifStmt = (ast.IfStmt) stmt;
+            entrarIf();
+            if (ifStmt.cond != null) {
+                TipoDato tipoCondicion = evaluarTipoExpr(ifStmt.cond);
+                if (tipoCondicion != TipoDato.BOOL) {
+                    errores.add(
+                        new ErrorSemantico(
+                            "La condición del IF debe ser de tipo BOOL.",
+                            ifStmt.linea,
+                            ifStmt.columna
+                        )
+                    );
+                }
+            }
+            boolean terminaThen = false;
+            boolean terminaElse = false;
+            if (ifStmt.thenBranch != null) {
+                terminaThen = analizarStmt(ifStmt.thenBranch);
+            }
+            if (ifStmt.elseBranch != null) {
+                terminaElse = analizarStmt(ifStmt.elseBranch);
+            }
+            salirScope();
+            if (ifStmt.elseBranch == null) {
+                return false;
+            }
+            return terminaThen && terminaElse;
+        } else if (stmt instanceof ast.WhileStmt) {
+            ast.WhileStmt whileStmt = (ast.WhileStmt) stmt;
+            entrarWhile();
+            if (whileStmt.cond != null) {
+                TipoDato tipoCondicion = evaluarTipoExpr(whileStmt.cond);
+                if (tipoCondicion != TipoDato.BOOL) {
+                    errores.add(
+                        new ErrorSemantico(
+                            "La condición del WHILE debe ser de tipo BOOL.",
+                            whileStmt.linea,
+                            whileStmt.columna
+                        )
+                    );
+                }
+            }
+            if (whileStmt.body != null) {
+                analizarStmt(whileStmt.body);
+            }
+            salirScope();
+            return false;
+        } else if (stmt instanceof ast.ReturnStmt) {
+            ast.ReturnStmt returnStmt = (ast.ReturnStmt) stmt;
+            TipoDato tipoRetorno =
+                returnStmt.value != null
+                    ? evaluarTipoExpr(returnStmt.value)
+                    : null;
+            verificarReturn(
+                    tipoRetorno,
+                    returnStmt.linea,
+                    returnStmt.columna
+            );
+            return true;
+        }
+        return false;
+    }
+
+    public TipoDato evaluarTipoExpr(ast.Expr e) {
+        if (e == null) return null;
+        if (e instanceof ast.LiteralExpr) {
+            return ((ast.LiteralExpr) e).tipo;
+        }
+        if (e instanceof ast.VarExpr) {
+            ast.VarExpr v = (ast.VarExpr) e;
+            // Usamos tu método maestro que SÍ marca el uso de la variable
+            return obtenerTipoVariable(
+                    v.name,
+                    v.linea,
+                    v.columna
+            );
+        }
+        
+        if (e instanceof ast.BinaryExpr) {
+            ast.BinaryExpr b = (ast.BinaryExpr) e;
+            TipoDato ti = evaluarTipoExpr(b.left);
+            TipoDato td = evaluarTipoExpr(b.right);
+            if (ti == null || td == null) {
+                return null;
+            }
+            switch (b.op) {
+                // Operaciones aritméticas
+                case "+":
+                case "-":
+                case "*":
+                case "/":
+                case "%":
+                    return verificarOperacionAritmetica(
+                            ti,
+                            td,
+                            b.linea,
+                            b.columna
+                    );
+                // Operaciones relacionales
+                case "<":
+                case ">":
+                case "<=":
+                case ">=":
+                    return verificarOperacionRelacional(
+                            ti,
+                            td,
+                            b.linea,
+                            b.columna
+                    );
+                // Igualdad
+                case "==":
+                case "!=":
+                    return verificarOperacionIgualdad(
+                            ti,
+                            td,
+                            b.linea,
+                            b.columna
+                    );
+                // Operadores lógicos
+                case "&&":
+                case "||":
+                    return verificarOperacionLogica(
+                            ti,
+                            td,
+                            b.linea,
+                            b.columna
+                    );
+                default:
+                    errores.add(
+                        new ErrorSemantico(
+                            "Operador no soportado: " + b.op,
+                            b.linea,
+                            b.columna
+                        )
+                    );
+                    return null;
+            }
+        }
+        if (e instanceof ast.UnaryExpr) {
+            ast.UnaryExpr u = (ast.UnaryExpr) e;
+            TipoDato tipoExpr = evaluarTipoExpr(u.expr);
+            if (tipoExpr == null)
+                return null;
+
+            switch (u.op) {
+                case "!":
+                    if (tipoExpr != TipoDato.BOOL) {
+                        errores.add(new ErrorSemantico(
+                                "El operador ! solo puede aplicarse a BOOL",
+                                u.linea, u.columna));
+                        return null;
+                    }
+                    return TipoDato.BOOL;
+                case "u-":
+                    switch (tipoExpr) {
+                        case U8:
+                            return TipoDato.I8;
+                        case I8:
+                            return TipoDato.I8;
+                        case U16:
+                            return TipoDato.I16;
+                        case I16:
+                            return TipoDato.I16;
+                        default:
+                            errores.add(
+                                new ErrorSemantico(
+                                    "El operador - solo puede aplicarse a tipos numéricos",
+                                    u.linea,
+                                    u.columna
+                                )
+                            );
+                            return null;
+                    }
+                default:
+                    return tipoExpr;
+            }
+        }
+        if (e instanceof ast.CallExpr) {
+            ast.CallExpr c = (ast.CallExpr) e;
+            java.util.List<TipoDato> args = new java.util.ArrayList<>();
+            for (ast.Expr arg : c.args) {
+                args.add(evaluarTipoExpr(arg));
+            }
+            return verificarLlamadaFuncion(
+                    c.name,
+                    args,
+                    c.linea,
+                    c.columna
+            );
+        }
+        return null;
     }
 
     {/* BUSQUEDA DE VARIABLE */}
@@ -323,66 +671,36 @@ public class AnalizadorSemantico {
         }
 
         // Verificar tipo de cada parámetro
-        for(int i=0;i<argumentos.size();i++){
-            TipoDato esperado =
-                    simbolo.getParametros().get(i);
+        for (int i = 0; i < argumentos.size(); i++) {
+            TipoDato esperado = simbolo.getParametros().get(i);
+            TipoDato recibido = argumentos.get(i);
+            // print acepta cualquier entero
+            if (nombre.equals("print")) {
+                if (recibido == TipoDato.U8 ||
+                    recibido == TipoDato.I8 ||
+                    recibido == TipoDato.U16 ||
+                    recibido == TipoDato.I16 ||
+                    recibido == TipoDato.BOOL) {
 
-            TipoDato recibido =
-                    argumentos.get(i);
-
-            if(esperado != recibido){
+                    continue;
+                }
+            }
+            if (esperado != recibido) {
                 errores.add(
-                        new ErrorSemantico(
-                                "Argumento " + (i+1)
-                                + ": esperaba "
-                                + esperado
-                                + " pero recibió "
-                                + recibido + ".",
-                                linea,
-                                columna
-                        )
+                    new ErrorSemantico(
+                        "Argumento " + (i + 1)
+                        + ": esperaba "
+                        + esperado
+                        + " pero recibió "
+                        + recibido + ".",
+                        linea,
+                        columna
+                    )
                 );
             }
         }
-
         return simbolo.getTipo();
     }
-
-    /*
-    * ===========================
-    * PARÁMETROS DE FUNCIONES
-    * ===========================
-    */
-
-    /* public void agregarParametroFuncion(TipoDato tipo){
-        String nombreFuncion = scope.getFuncionActual();
-
-        System.out.println("Funcion actual = " + nombreFuncion);
-
-        if(nombreFuncion == null){
-            System.out.println("NO HAY FUNCION ACTUAL");
-            return;
-        }
-
-        Simbolo funcion = tabla.buscarVisible(
-                nombreFuncion,
-                "global"
-        );
-
-        if(funcion != null){
-            funcion.agregarParametro(tipo);
-            System.out.println(
-                    "Parametro agregado a "
-                    + funcion.getNombre()
-                    + ": "
-                    + tipo
-            );
-            System.out.println(
-                    "Cantidad de parametros: "
-                    + funcion.getParametros().size()
-            );
-        }
-    } */
 
     /*
     * =====================================
@@ -439,6 +757,13 @@ public class AnalizadorSemantico {
         sb.append("═══════════════════════════════════════════════\n");
         sb.append(tabla.obtenerTablaComoTexto());
         sb.append("\n");
+        if (!advertencias.isEmpty()) {
+            sb.append("\n========== ADVERTENCIAS ==========\n");
+            for (String advertencia : advertencias) {
+                sb.append("- ").append(advertencia).append("\n");
+            }
+            sb.append("\n");
+        }
         sb.append(obtenerErroresComoTexto());
         sb.append("\n═══════════════════════════════════════════════\n");
         return sb.toString();
@@ -451,18 +776,16 @@ public class AnalizadorSemantico {
     */
 
     public boolean verificarAsignacion(
-        String nombre,
-        TipoDato tipoExpresion,
-        int linea,
-        int columna){
-
+            String nombre,
+            TipoDato tipoExpresion,
+            int linea,
+            int columna){
         Simbolo simbolo =
                 buscarVariable(nombre, linea, columna);
 
         if(simbolo == null){
             return false;
         }
-
         if(simbolo.esConstante()){
             errores.add(
                     new ErrorSemantico(
@@ -472,34 +795,48 @@ public class AnalizadorSemantico {
                             columna
                     )
             );
-
             return false;
         }
-
         if(tipoExpresion == null){
             return false;
         }
-
-        if(simbolo.getTipo() != tipoExpresion){
-            errores.add(
-                    new ErrorSemantico(
-                            "No se puede asignar un valor de tipo " +
-                            tipoExpresion +
-                            " a una variable de tipo " +
-                            simbolo.getTipo() +
-                            ".",
-                            linea,
-                            columna
-                    )
-            );
-
-            return false;
+        TipoDato tipoVariable = simbolo.getTipo();
+        // ----------------------------
+        // MISMO TIPO
+        // ----------------------------
+        if(tipoVariable == tipoExpresion){
+            simbolo.setInicializado(true);
+            return true;
         }
+        // ----------------------------
+        // CONVERSIONES ENTRE ENTEROS
+        // ----------------------------
+        if(esEntero(tipoVariable) && esEntero(tipoExpresion)){
+            simbolo.setInicializado(true);
+            return true;
+        }
+        // ----------------------------
+        // ERROR
+        // ----------------------------
+        errores.add(
+                new ErrorSemantico(
+                        "No se puede asignar un valor de tipo "
+                        + tipoExpresion +
+                        " a una variable de tipo "
+                        + tipoVariable +
+                        ".",
+                        linea,
+                        columna
+                )
+        );
+        return false;
+    }
 
-        simbolo.setInicializado(true);
-        simbolo.setUtilizado(true);
-
-        return true;
+    private boolean esEntero(TipoDato tipo) {
+        return tipo == TipoDato.U8
+            || tipo == TipoDato.I8
+            || tipo == TipoDato.U16
+            || tipo == TipoDato.I16;
     }
 
     /*
@@ -686,72 +1023,53 @@ public class AnalizadorSemantico {
         return simbolo.getTipo();
     }
 
+    // Marca un uso (lectura) explícito de una variable
+    public void marcarUso(String nombre, int linea, int columna) {
+        Simbolo s = tabla.buscarVisible(nombre, scope.getScopeActual());
+        if (s != null) {
+            s.setUtilizado(true);
+        }
+    }
+
+    // Marca una definicion/escritura explícita de una variable
+    public void marcarDefinicion(String nombre, int linea, int columna) {
+        Simbolo s = tabla.buscarVisible(nombre, scope.getScopeActual());
+        if (s != null) {
+            s.setDefinido(true);
+            s.setInicializado(true);
+        }
+    }
+
     /*
     * =====================================
     * RETURN
     * =====================================
     */
 
-    public void verificarReturn(
-            TipoDato tipoRetornado,
-            int linea,
-            int columna){
-
+    public void verificarReturn(TipoDato tipoRetornado, int linea, int columna) {
         retornoEncontrado = true;
 
-        if(retornoFuncionActual == null){
+        if (retornoFuncionActual == null) {
             return;
         }
 
-        // return;
-
-        if(tipoRetornado == null){
-            errores.add(
-                    new ErrorSemantico(
-                            "La función \""
-                                    + nombreFuncionActual +
-                                    "\" debe retornar un valor de tipo "
-                                    + retornoFuncionActual + ".",
-                            linea,
-                            columna
-                    )
-            );
-
-            return;
+        // Caso 1: Hicieron un "return;" vacío
+        if (tipoRetornado == null) {
+            if (retornoFuncionActual != TipoDato.VOID) {
+                errores.add(new ErrorSemantico(
+                    "La función \"" + nombreFuncionActual + "\" debe retornar un valor de tipo " + retornoFuncionActual + ".",
+                    linea, columna
+                ));
+            }
+            return; // Detenemos la validación aquí para que no caiga en el Caso 2
         }
 
-        // return expresion;
-
-        if(retornoFuncionActual != tipoRetornado){
-            errores.add(
-                    new ErrorSemantico(
-                            "La función \""
-                                    + nombreFuncionActual +
-                                    "\" retorna "
-                                    + tipoRetornado +
-                                    ", pero esperaba "
-                                    + retornoFuncionActual +
-                                    ".",
-                            linea,
-                            columna
-                    )
-            );
-        }
-
-        codigoInalcanzable = true;
-    }
-
-    public void verificarCodigoInalcanzable(
-            int linea,
-            int columna){
-        if(codigoInalcanzable){
-            errores.add(
-                new ErrorSemantico(
-                    "Código inalcanzable después de un return.",
-                    linea,
-                    columna
-                )
-            );
+        // Caso 2: Hicieron un "return expresion;"
+        if (retornoFuncionActual != tipoRetornado) {
+            errores.add(new ErrorSemantico(
+                "La función \"" + nombreFuncionActual + "\" retorna " + tipoRetornado + ", pero esperaba " + retornoFuncionActual + ".",
+                linea, columna
+            ));
         }
     }
 
@@ -762,38 +1080,14 @@ public class AnalizadorSemantico {
             for(Simbolo simbolo : lista){
                 if(simbolo.getCategoria() == CategoriaSimbolo.VARIABLE
                         && !simbolo.estaUtilizado()){
-                    errores.add(
-                        new ErrorSemantico(
-                            "La variable \"" +
-                            simbolo.getNombre() +
-                            "\" fue declarada pero nunca utilizada.",
-                            simbolo.getLinea(),
-                            simbolo.getColumna()
-                        )
+                    advertencias.add(
+                        "La variable \"" +
+                        simbolo.getNombre() +
+                        "\" fue declarada pero nunca utilizada."
                     );
                 }
             }
         }
-    }
-
-    /*
-    * =====================================
-    * DEPURACIÓN
-    * =====================================
-    */
-
-    public void imprimirEstado() {
-
-        System.out.println("\n========== ANÁLISIS SEMÁNTICO ==========\n");
-
-        verificarVariablesNoUtilizadas();   
-
-        tabla.imprimir();
-
-        imprimirErrores();
-
-        System.out.println("\n=======================================\n");
-
     }
 
 }

@@ -47,15 +47,36 @@ $files = @(
     (Join-Path $srcDir "main\java\semantic\Scope.java"),
     (Join-Path $srcDir "main\java\semantic\TablaSimbolos.java"),
     (Join-Path $srcDir "main\java\semantic\AnalizadorSemantico.java"),
+    (Join-Path $srcDir "main\java\semantic\GeneradorZ80.java"),
+    (Join-Path $srcDir "main\java\semantic\ASTCodeGenerator.java"),
+    (Join-Path $srcDir "main\java\ast\ASTNode.java"),
+    (Join-Path $srcDir "main\java\ast\IntermediateVisitor.java"),
+    (Join-Path $srcDir "main\java\ast\Expr.java"),
+    (Join-Path $srcDir "main\java\ast\Stmt.java"),
+    (Join-Path $srcDir "main\java\ast\Program.java"),
+    (Join-Path $srcDir "main\java\ast\Function.java"),
+    (Join-Path $srcDir "main\java\ast\VarDecl.java"),
+    (Join-Path $srcDir "main\java\ast\Assign.java"),
+    (Join-Path $srcDir "main\java\ast\IfStmt.java"),
+    (Join-Path $srcDir "main\java\ast\WhileStmt.java"),
+    (Join-Path $srcDir "main\java\ast\ReturnStmt.java"),
+    (Join-Path $srcDir "main\java\ast\LiteralExpr.java"),
+    (Join-Path $srcDir "main\java\ast\VarExpr.java"),
+    (Join-Path $srcDir "main\java\ast\BinaryExpr.java"),
+    (Join-Path $srcDir "main\java\ast\CallExpr.java"),
+    (Join-Path $srcDir "main\java\ast\UnaryExpr.java"),
+    (Join-Path $srcDir "main\java\ir\IRInstruction.java"),
+    (Join-Path $srcDir "main\java\ir\IRProgram.java"),
+    (Join-Path $srcDir "main\java\ir\IntermediateCodeGenerator.java"),
+    (Join-Path $srcDir "main\java\ast\ASTVisitor.java"),
     (Join-Path $srcDir "main\java\parser\sym.java"),
     (Join-Path $srcDir "main\java\parser\SyntaxErrorException.java"),
     (Join-Path $srcDir "main\java\parser\ParserZ80.java"),
     (Join-Path $srcDir "main\java\lexer\LexerZ80.java"),
-    (Join-Path $srcDir "main\java\prueba\CompilerGUI.java"),
-    (Join-Path $srcDir "main\java\prueba\Main.java")
+    (Join-Path $srcDir "main\java\prueba\CompilerGUI.java")
 )
 
-javac -cp $classPath -d $outputDir $files
+javac --release 21 -cp $classPath -d $outputDir $files
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Error en javac" -ForegroundColor Red
     exit 1
